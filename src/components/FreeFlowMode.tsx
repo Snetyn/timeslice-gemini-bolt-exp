@@ -690,8 +690,8 @@ export function FreeFlowMode({
   }
 
   return (
-    <section className="mx-auto max-w-3xl space-y-3" aria-label="Free Flow">
-      <div className="rounded-xl border border-violet-200 bg-gradient-to-br from-white to-violet-50 p-3 shadow-sm">
+    <section className="ts-free-flow mx-auto max-w-3xl space-y-3" aria-label="Free Flow">
+      <div className="ts-free-flow-header rounded-xl border border-violet-200 bg-gradient-to-br from-white to-violet-50 p-3 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-slate-950">Free Flow</h2>

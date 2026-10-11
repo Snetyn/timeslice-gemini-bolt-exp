@@ -15,6 +15,7 @@ export type SessionRunActivity = SessionActivityLike & {
   sharedId?: string;
   parentActivityId?: string;
   ownTimerCompleted?: boolean;
+  autoSpreadSubActivities?: boolean;
   manualOnly?: boolean;
 };
 
@@ -278,6 +279,66 @@ export function advanceSessionRun({
       }
       cursor = next;
       continue;
+    }
+
+    // Opted-in families spend eligible sibling time before global overtime rules.
+    const autoSpreadParent =
+      current.parentActivityId &&
+      activities.find(
+        (activity) =>
+          activity.id === current.parentActivityId &&
+          activity.autoSpreadSubActivities,
+      );
+    if (autoSpreadParent) {
+      const siblings = activities.filter(
+        (activity) =>
+          activity.id !== current.id &&
+          activity.parentActivityId === current.parentActivityId &&
+          !activity.isCompleted &&
+          !activity.countUp &&
+          !activity.isRewardRest &&
+          !activity.priority &&
+          !protectedByParent(activity) &&
+          activity.timeRemaining > 0,
+      );
+      const available = siblings.reduce(
+        (sum, activity) => sum + safeSeconds(activity.timeRemaining),
+        0,
+      );
+      const funded = Math.min(remainingBatch, available);
+      if (funded > 0) {
+        const shares = siblings.map((sibling, index) => {
+          const exact =
+            (funded * safeSeconds(sibling.timeRemaining)) / available;
+          return {
+            sibling,
+            index,
+            amount: Math.floor(exact),
+            remainder: exact - Math.floor(exact),
+          };
+        });
+        let left =
+          funded - shares.reduce((sum, share) => sum + share.amount, 0);
+        [...shares]
+          .sort((a, b) => b.remainder - a.remainder || a.index - b.index)
+          .forEach((share) => {
+            if (left > 0) {
+              share.amount += 1;
+              left -= 1;
+            }
+          });
+        shares.forEach(({ sibling, amount }) => {
+          sibling.timeRemaining -= amount;
+          donatedSecondsById[sibling.id] =
+            (donatedSecondsById[sibling.id] || 0) + amount;
+        });
+        receivedSecondsById[current.id] =
+          (receivedSecondsById[current.id] || 0) + funded;
+        current.timeRemaining -= funded;
+        remainingBatch -= funded;
+        appendActivitySlice(current.id, funded, "overtime");
+        if (remainingBatch === 0) break;
+      }
     }
 
     if (overtimeMode === "postpone") {

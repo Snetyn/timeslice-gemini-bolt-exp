@@ -243,12 +243,12 @@ test("Daily switches ownership instead of running two activities", async ({
   await page.goto("/");
   await page.getByRole("tab", { name: "Daily", exact: true }).click();
 
-  await page.getByText("Work", { exact: true }).last().click();
+  await page.getByTestId("daily-activity-name-work-1").click();
   await expect
     .poll(async () => (await timerState(page, "daily:work-1"))?.status)
     .toBe("running");
 
-  await page.getByText("Exercise", { exact: true }).last().click();
+  await page.getByTestId("daily-activity-name-exercise-1").click();
   await expect
     .poll(async () => (await timerState(page, "daily:work-1"))?.status)
     .toBe("paused");

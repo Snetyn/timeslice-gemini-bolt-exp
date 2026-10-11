@@ -1,0 +1,29 @@
+[
+  {
+    "viewport": "desktop",
+    "width": 1366,
+    "scrollWidth": 1366,
+    "firstCardY": 199,
+    "cardHeight": 78,
+    "bodyFont": "ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"",
+    "metricColumns": null
+  },
+  {
+    "viewport": "mobile-360",
+    "width": 360,
+    "scrollWidth": 360,
+    "firstCardY": 579,
+    "cardHeight": 140,
+    "bodyFont": "ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"",
+    "metricColumns": null
+  },
+  {
+    "viewport": "mobile-412",
+    "width": 412,
+    "scrollWidth": 412,
+    "firstCardY": 579,
+    "cardHeight": 140,
+    "bodyFont": "ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"",
+    "metricColumns": null
+  }
+]

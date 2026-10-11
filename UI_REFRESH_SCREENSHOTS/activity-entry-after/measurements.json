@@ -1,0 +1,23 @@
+[
+  {
+    "viewport": "desktop",
+    "width": 1366,
+    "scrollWidth": 1366,
+    "fieldTop": 316.09375,
+    "panelHeight": 487.796875
+  },
+  {
+    "viewport": "mobile-360",
+    "width": 360,
+    "scrollWidth": 360,
+    "fieldTop": 407.40625,
+    "panelHeight": 568.59375
+  },
+  {
+    "viewport": "mobile-412",
+    "width": 412,
+    "scrollWidth": 412,
+    "fieldTop": 539.203125,
+    "panelHeight": 551.796875
+  }
+]

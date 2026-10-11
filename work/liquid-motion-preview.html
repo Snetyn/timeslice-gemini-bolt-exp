@@ -1,0 +1,130 @@
+<div id="timeslice-water-preview">
+  <style>
+    #timeslice-water-preview { color-scheme: light dark; --water-bg: light-dark(#ffffff,#161d29); --water-text: light-dark(#243047,#e3ebf7); --water-muted: light-dark(#738197,#a5b3c8); --water-track: light-dark(#e9edf6,#293345); --water-green: light-dark(#1ba991,#42c4a5); --water-pale: light-dark(#8fe0c3,#67d3b7); --water-soft: light-dark(#eef7f3,#203c35); --water-shine: light-dark(#ffffff,#c8f7ed); font-family: system-ui,sans-serif; }
+    #timeslice-water-preview .water-product { max-width: 390px; margin: auto; padding: 22px 18px; background: var(--water-bg); color: var(--water-text); border-radius: 20px; }
+    #timeslice-water-preview .water-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #timeslice-water-preview h2 { margin: 3px 0 0; font-size: 23px; font-weight: 650; letter-spacing: -.04em; }
+    #timeslice-water-preview .water-kicker { font-size: 11px; letter-spacing: .12em; color: var(--water-muted); }
+    #timeslice-water-preview .water-rate { color: light-dark(#7c60ce,#b9a7ee); font-size: 15px; }
+    #timeslice-water-preview .water-scene { position: relative; margin-top: 6px; }
+    #timeslice-water-preview .water-svg { display: block; width: 100%; height: auto; }
+    #timeslice-water-preview .water-time { position: absolute; inset: 30% 39% auto 0; text-align: center; }
+    #timeslice-water-preview .water-time small { color: var(--water-muted); font-size: 11px; letter-spacing: .1em; }
+    #timeslice-water-preview .water-time output { display: block; margin: 8px 0 3px; font-size: clamp(34px,9vw,46px); font-weight: 650; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+    #timeslice-water-preview .water-time span { color: var(--water-green); font-size: 12px; }
+    #timeslice-water-preview .water-values { display: flex; justify-content: space-around; gap: 12px; text-align: center; }
+    #timeslice-water-preview .water-values small { display: block; color: var(--water-muted); font-size: 12px; }
+    #timeslice-water-preview .water-values strong { display: block; margin-top: 5px; font-size: 20px; color: var(--water-green); font-weight: 600; font-variant-numeric: tabular-nums; }
+    #timeslice-water-preview .water-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+    #timeslice-water-preview button { flex: 1; min-height: 44px; padding: 10px 12px; font: inherit; font-size: 13px; color: var(--water-green); background: var(--water-soft); border: 0; border-radius: 13px; cursor: pointer; }
+    #timeslice-water-preview button:disabled { opacity: .5; cursor: default; }
+    #timeslice-water-preview .water-bank { border-radius: 12px; padding: 5px 10px; }
+    #timeslice-water-preview .water-status { color: var(--water-muted); font-size: 12px; min-height: 18px; margin-top: 12px; text-align: center; }
+    #timeslice-water-preview svg .water-highlight { fill: var(--water-shine); opacity: .25; }
+  </style>
+  <section class="water-product" aria-label="Water motion design preview">
+    <header class="water-header"><div><span class="water-kicker">MOTION CONCEPT</span><h2>Focus &amp; Rest</h2></div><span class="water-rate">5:1</span></header>
+    <div class="water-scene">
+      <svg class="water-svg" viewBox="0 0 320 300" role="img" aria-label="A droplet falls into a vertical rest jar, creates ripples, and gently raises the water. Overflow can flow to the bank.">
+        <defs>
+          <clipPath id="water-preview-jar"><rect x="224" y="24" width="48" height="242" rx="24"/></clipPath>
+          <linearGradient id="water-preview-gradient" x1="0" y1="0" x2="1" y2="1"><stop stop-color="var(--water-green)"/><stop offset="1" stop-color="var(--water-pale)"/></linearGradient>
+        </defs>
+        <rect x="224" y="24" width="48" height="242" rx="24" fill="var(--water-track)"/>
+        <g clip-path="url(#water-preview-jar)">
+          <path class="water-back" fill="var(--water-pale)" opacity=".55"/>
+          <path class="water-front" fill="url(#water-preview-gradient)"/>
+          <ellipse class="water-ripple" fill="none" stroke="var(--water-shine)" stroke-width="1.3" opacity="0"/>
+          <rect class="water-highlight" x="230" y="38" width="3" height="209" rx="1.5"/>
+          <rect class="water-highlight" x="264" y="44" width="2" height="202" rx="1"/>
+        </g>
+        <g class="water-drop" opacity="0"><path d="M 0 -8 C -2 -3 -7 1 -5 5 C -3 10 4 10 6 5 C 8 0 3 -3 0 -8" fill="var(--water-green)"/><ellipse cx="-2" cy="3" rx="1.2" ry="3" fill="var(--water-shine)" opacity=".65"/></g>
+        <g class="water-splash" fill="var(--water-green)" opacity="0"><circle r="2.3"/><circle r="1.7"/></g>
+        <g class="water-transfer" opacity="0"><ellipse rx="5" ry="9" fill="var(--water-green)"/><ellipse cx="-1" cy="-2" rx="1" ry="3" fill="var(--water-shine)" opacity=".6"/></g>
+      </svg>
+      <div class="water-time"><small>IN THE FLOW</small><output>2:50</output><span><b class="water-rest">0:34</b> rest available</span></div>
+    </div>
+    <div class="water-values"><div><small>Quick Reserve</small><strong class="water-quick">0:34</strong></div><div class="water-bank"><small>Banked rest</small><strong class="water-saved">1:00</strong></div></div>
+    <div class="water-actions"><button type="button" class="water-deposit">Preview drop</button><button type="button" class="water-overflow">Preview overflow</button></div>
+    <div class="water-status" role="status">Ready</div>
+  </section>
+  <script>
+    (() => {
+      const root = document.getElementById('timeslice-water-preview');
+      const $ = name => root.querySelector(name);
+      const options = { motion: 'Calm water', glass: true };
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+      let quick = 34, saved = 60, work = 170, level = 30, busy = false, activeFrame = 0;
+      const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      const set = (el, name, value) => el.setAttribute(name, value);
+      function values() { $('.water-quick').textContent = clock(quick); $('.water-rest').textContent = clock(quick); $('.water-saved').textContent = clock(saved); $('.water-time output').textContent = clock(work); }
+      function surface(y, amp, phase, impact = 0, back = false) {
+        let d = '';
+        for (let x = 224; x <= 272; x += 2) {
+          const wave = amp * Math.sin((x - 224) / 9 + phase + (back ? 1.8 : 0)) + impact * Math.cos((x - 248) / 4) * Math.exp(-Math.pow((x - 248) / 19, 2));
+          d += (x === 224 ? 'M' : ' L') + x + ' ' + (y + wave).toFixed(2);
+        }
+        return d + ' L272 270 L224 270 Z';
+      }
+      function draw(y, amplitude = .6, phase = 0, impact = 0) {
+        set($('.water-front'), 'd', surface(y, amplitude, phase, impact));
+        set($('.water-back'), 'd', surface(y - 2, amplitude * .65, phase, impact * .5, true));
+      }
+      function render() { root.querySelectorAll('.water-highlight').forEach(el => el.style.display = options.glass ? '' : 'none'); if (!busy) draw(266 - level / 60 * 242); }
+      const damped = p => 1 - Math.exp(-6 * p) * Math.cos(p * 9);
+      function animate(overflow) {
+        if (busy) return;
+        busy = true; root.querySelectorAll('button').forEach(el => el.disabled = true);
+        if (overflow) { quick = 60; level = 60; values(); }
+        const from = level, target = overflow ? 60 : Math.min(60, Math.floor((quick + 1) / 5) * 5);
+        const y0 = 266 - from / 60 * 242, y1 = 266 - target / 60 * 242;
+        let start = null, credited = false;
+        const playful = options.motion === 'Playful water' ? 1.7 : 1;
+        $('.water-status').textContent = overflow ? 'Overflow → bank' : 'Drop → ripple → settle';
+        function frame(now) {
+          if (start === null) start = now;
+          const t = reduced.matches ? 1900 : now - start;
+          const landing = Math.min(1, t / 460), settling = Math.max(0, Math.min(1, (t - 460) / 1250));
+          if (t >= 460 && !credited) { credited = true; if (overflow) { saved += 5; work += 25; } else { quick = Math.min(60, quick + 1); work += 5; } values(); }
+          const y = y0 + (y1 - y0) * damped(settling);
+          const decay = t < 460 ? 0 : Math.exp(-(t - 460) / 400);
+          draw(y, .6 + 2.2 * playful * decay, t / 140, 4.5 * playful * decay * Math.sin((t - 460) / 85));
+          const dropY = 32 + (y0 - 32) * landing * landing;
+          set($('.water-drop'), 'opacity', t < 480 ? .95 : 0);
+          set($('.water-drop'), 'transform', 'translate(248 '+ dropY + ') scale(' + (1 - .28 * landing) + ' ' + (1 + .45 * landing) + ')');
+          set($('.water-ripple'), 'cx', 248); set($('.water-ripple'), 'cy', y);
+          set($('.water-ripple'), 'rx', 3 + 28 * settling); set($('.water-ripple'), 'ry', 1 + 5 * settling);
+          set($('.water-ripple'), 'opacity', t > 460 ? .7 * Math.max(0, 1 - settling * 2) : 0);
+          const splash = Math.max(0, Math.min(1, (t - 460) / 390));
+          set($('.water-splash'), 'opacity', t > 460 && t < 850 ? .75 * (1 - splash) : 0);
+          const droplets = $('.water-splash').children;
+          set(droplets[0], 'cx', 248 - splash * 13); set(droplets[0], 'cy', y - Math.sin(splash * Math.PI) * 14 * playful);
+          set(droplets[1], 'cx', 248 + splash * 11); set(droplets[1], 'cy', y - Math.sin(splash * Math.PI) * 10 * playful);
+          if (overflow) {
+            const p = Math.max(0, Math.min(1, (t - 520) / 850));
+            const x = (1-p)*(1-p)*264 + 2*(1-p)*p*303 + p*p*233;
+            const yy = (1-p)*(1-p)*36 + 2*(1-p)*p*230 + p*p*292;
+            set($('.water-transfer'), 'opacity', p > 0 && p < 1 ? .9 : 0);
+            set($('.water-transfer'), 'transform', 'translate(' + x + ' ' + yy + ') rotate(' + (-18 + p * 40) + ')');
+            $('.water-bank').style.background = p > .85 ? 'var(--water-soft)' : '';
+          }
+          if (t < 1900 && !reduced.matches) activeFrame = requestAnimationFrame(frame);
+          else {
+            level = target; busy = false; draw(y1); root.querySelectorAll('button').forEach(el => el.disabled = false);
+            ['.water-drop','.water-ripple','.water-splash','.water-transfer'].forEach(name => set($(name), 'opacity', 0));
+            $('.water-bank').style.background = ''; $('.water-status').textContent = overflow ? 'Bank received 0:05' : 'Rest received 0:01';
+          }
+        }
+        activeFrame = requestAnimationFrame(frame);
+      }
+      $('.water-deposit').onclick = () => animate(quick >= 60);
+      $('.water-overflow').onclick = () => animate(true);
+      render();
+      if (globalThis.Tweak) {
+        const tweak = new Tweak({ container: root, onChange: render });
+        tweak.addSelect(options, 'motion', { label: 'Motion feel', options: ['Calm water', 'Playful water'] });
+        tweak.addToggle(options, 'glass', { label: 'Glass highlights' });
+      }
+    })();
+  </script>
+</div>

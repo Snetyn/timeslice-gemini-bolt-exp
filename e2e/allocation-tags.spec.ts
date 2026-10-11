@@ -221,7 +221,14 @@ test("Daily tag ratios keep tasks visible and persist controls without persistin
   await panel.getByRole("button", { name: "all" }).click();
   await panel.getByRole("button", { name: "actual" }).click();
   await panel.getByRole("button", { name: "Radar" }).click();
-  await expect(panel.getByText(/Select at least three tags/)).toBeVisible();
+  // The current UI intentionally mirrors one/two real axes; it does not
+  // require an invented third tag. Verify that supported contract directly.
+  const radar = panel.getByTestId("tag-ratio-radar");
+  await expect(radar).toBeVisible();
+  await expect(radar).toHaveAttribute("aria-label", /actual tag ratios.*Work:.*Health:/);
+  await expect(radar.locator("line")).toHaveCount(4);
+  await expect(radar.locator("polygon").last()).not.toHaveAttribute("points", /NaN|Infinity/);
+  await expect(panel.getByText(/1 matching activity/)).toBeVisible();
 
   await page.reload();
   await page.getByRole("tab", { name: "Daily" }).click();

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SubActivityFundingPreview } from "../domain/sessionSubActivities";
+import { OverlayFrame } from "./OverlayFrame";
 
 const formatDuration = (value: number) => {
   const seconds = Math.max(0, Math.floor(value));
@@ -11,7 +12,10 @@ export function SessionSubActivitySheet({
   parentName,
   initialName = "",
   action = "create",
+  initialAutoSpread = false,
   preview,
+  familyRemainingSeconds = preview.maximumSeconds,
+  unfinishedChildCount = 0,
   donorNames,
   existingNames,
   onPreview,
@@ -22,16 +26,20 @@ export function SessionSubActivitySheet({
   parentName: string;
   initialName?: string;
   action?: "create" | "increase";
+  initialAutoSpread?: boolean;
+  familyRemainingSeconds?: number;
+  unfinishedChildCount?: number;
   preview: SubActivityFundingPreview;
   donorNames: Record<string, string>;
   existingNames: string[];
   onPreview: (seconds: number) => void;
-  onConfirm: (name: string, seconds: number) => void;
+  onConfirm: (name: string, seconds: number, autoSpread: boolean) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const [minutes, setMinutes] = useState("");
   const [seconds, setSeconds] = useState("");
+  const [autoSpread, setAutoSpread] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const requested = useMemo(
     () =>
@@ -48,6 +56,7 @@ export function SessionSubActivitySheet({
   useEffect(() => {
     if (!open) return;
     setName(initialName);
+    setAutoSpread(initialAutoSpread);
     setMinutes("");
     setSeconds("");
     onPreview(0);
@@ -63,20 +72,16 @@ export function SessionSubActivitySheet({
   }, [onPreview, open, requested]);
 
   if (!open) return null;
-  const valid = Boolean(name.trim()) && !duplicate && preview.valid;
+  const switchingToManual = action === "increase" && initialAutoSpread && !autoSpread && requested === 0;
+  const valid =
+    Boolean(name.trim()) &&
+    !duplicate &&
+    (autoSpread ? familyRemainingSeconds > 0 : switchingToManual || preview.valid);
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/45"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sub-activity-title"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
+    <OverlayFrame open={open} onClose={onClose} labelledBy="sub-activity-title" initialFocusRef={nameRef} closeOnBackdrop>
       <div
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl"
+        className="p-4"
         style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
       >
         <div className="flex items-start justify-between gap-3">
@@ -121,80 +126,126 @@ export function SessionSubActivitySheet({
           </p>
         )}
 
-        <fieldset className="mt-3">
-          <legend className="text-sm font-medium text-slate-700">Time</legend>
-          <div className="mt-1 grid grid-cols-2 gap-2">
-            <label className="text-xs text-slate-500">
-              Minutes
-              <input
-                inputMode="numeric"
-                value={minutes}
-                onChange={(event) =>
-                  setMinutes(event.target.value.replace(/\D/g, ""))
-                }
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
-                aria-label="Sub-activity minutes"
-              />
-            </label>
-            <label className="text-xs text-slate-500">
-              Seconds
-              <input
-                inputMode="numeric"
-                value={seconds}
-                onChange={(event) =>
-                  setSeconds(event.target.value.replace(/\D/g, "").slice(0, 2))
-                }
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
-                aria-label="Sub-activity seconds"
-              />
-            </label>
-          </div>
-        </fieldset>
-
-        <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
-          <div className="flex justify-between gap-3">
-            <span className="text-slate-600">Available from {parentName}</span>
-            <strong>{formatDuration(preview.maximumSeconds)}</strong>
-          </div>
-          {requested > preview.maximumSeconds && (
-            <p className="mt-1 text-xs font-medium text-rose-700">
-              Enter at most {formatDuration(preview.maximumSeconds)}.
-            </p>
-          )}
-          {Object.keys(preview.donatedSecondsById).length > 0 && (
-            <div className="mt-2 border-t border-slate-200 pt-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Parent time change
-              </p>
-              <ul className="mt-1 space-y-1">
-                {Object.entries(preview.donatedSecondsById).map(
-                  ([id, amount]) => (
-                    <li key={id} className="flex justify-between gap-3 text-xs">
-                      <span className="min-w-0 truncate">
-                        {donorNames[id] || "Activity"}
-                      </span>
-                      <span className="shrink-0">
-                        −{formatDuration(amount)}
-                      </span>
-                    </li>
+        <label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium text-slate-700">
+          <input
+            type="checkbox"
+            checked={autoSpread}
+            onChange={(event) => setAutoSpread(event.target.checked)}
+          />
+          Auto-spread parent time
+        </label>
+        <p className="text-xs text-slate-600">
+          Split remaining family time equally between unfinished sub-activities.
+          Overtime borrows from eligible siblings first.
+        </p>
+        {autoSpread ? (
+          <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm" role="status">
+            {formatDuration(familyRemainingSeconds)} across{" "}
+            {unfinishedChildCount + (action === "create" ? 1 : 0)} unfinished
+            sub-activities
+            {" · approximately "}
+            {formatDuration(
+              Math.floor(
+                familyRemainingSeconds /
+                  Math.max(
+                    1,
+                    unfinishedChildCount + (action === "create" ? 1 : 0),
                   ),
-                )}
-              </ul>
-            </div>
-          )}
-        </div>
+              ),
+            )}{" "}
+            each. Already spent time is preserved; the parent has no separate
+            remaining timer.
+          </p>
+        ) : (
+          <>
+            <fieldset className="mt-3">
+              <legend className="text-sm font-medium text-slate-700">
+                Time
+              </legend>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <label className="text-xs text-slate-500">
+                  Minutes
+                  <input
+                    inputMode="numeric"
+                    value={minutes}
+                    onChange={(event) =>
+                      setMinutes(event.target.value.replace(/\D/g, ""))
+                    }
+                    className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
+                    aria-label="Sub-activity minutes"
+                  />
+                </label>
+                <label className="text-xs text-slate-500">
+                  Seconds
+                  <input
+                    inputMode="numeric"
+                    value={seconds}
+                    onChange={(event) =>
+                      setSeconds(
+                        event.target.value.replace(/\D/g, "").slice(0, 2),
+                      )
+                    }
+                    className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
+                    aria-label="Sub-activity seconds"
+                  />
+                </label>
+              </div>
+            </fieldset>
 
+            <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-600">
+                  Available from {parentName}
+                </span>
+                <strong>{formatDuration(preview.maximumSeconds)}</strong>
+              </div>
+              {requested > preview.maximumSeconds && (
+                <p className="mt-1 text-xs font-medium text-rose-700">
+                  Enter at most {formatDuration(preview.maximumSeconds)}.
+                </p>
+              )}
+              {Object.keys(preview.donatedSecondsById).length > 0 && (
+                <div className="mt-2 border-t border-slate-200 pt-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Parent time change
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {Object.entries(preview.donatedSecondsById).map(
+                      ([id, amount]) => (
+                        <li
+                          key={id}
+                          className="flex justify-between gap-3 text-xs"
+                        >
+                          <span className="min-w-0 truncate">
+                            {donorNames[id] || "Activity"}
+                          </span>
+                          <span className="shrink-0">
+                            −{formatDuration(amount)}
+                          </span>
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </>
+        )}
         <button
           type="button"
           disabled={!valid}
           className="mt-4 min-h-11 w-full rounded-lg bg-indigo-700 px-4 font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
-          onClick={() => onConfirm(name.trim(), requested)}
+          onClick={() => onConfirm(name.trim(), requested, autoSpread)}
         >
-          {action === "increase"
-            ? `Add ${requested > 0 ? formatDuration(requested) : "time"}`
-            : `Add ${requested > 0 ? formatDuration(requested) : "sub-activity"}`}
+          {switchingToManual ? "Use manual allocation" : autoSpread
+            ? action === "increase"
+              ? "Apply auto-spread"
+              : "Add & spread time"
+            : action === "increase"
+              ? `Add ${requested > 0 ? formatDuration(requested) : "time"}`
+              : `Add ${requested > 0 ? formatDuration(requested) : "sub-activity"}`}
         </button>
       </div>
-    </div>
+    </OverlayFrame>
   );
 }

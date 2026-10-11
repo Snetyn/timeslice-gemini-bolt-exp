@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { readableDuration, type InsightsPeriod } from "../domain/activityInsights";
 import { useActivityInsights } from "../hooks/useActivityInsights";
 import { ActualTimeChart } from "./ActualTimeChart";
+import { PlanningReview } from "./PlanningReview";
 
 export function InsightsSheet({
   open,
@@ -47,6 +48,7 @@ export function InsightsSheet({
               </section>
               <div className="mb-3 rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900"><strong>{insights.momentumTotal} intentional {insights.momentumTotal === 1 ? "decision" : "decisions"}</strong> in this period. Momentum marks choices only; recorded time stays unchanged.</div>
               {insights.running && <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">Recording · {insights.running.lifeAreaName || "Unassigned"} · {insights.running.activityName}</div>}
+              <PlanningReview period={period} />
               <section className="mb-3 rounded-2xl border border-slate-200 p-3"><h3 className="mb-3 font-bold text-slate-900">Life areas</h3><ActualTimeChart insights={insights} /></section>
               <section className="rounded-2xl border border-slate-200 p-3">
                 <div className="mb-2 flex items-center justify-between"><h3 className="font-bold text-slate-900">Recent recordings</h3><button onClick={onManage} className="min-h-11 rounded-lg px-2 text-sm font-semibold text-indigo-700">Areas & activities</button></div>

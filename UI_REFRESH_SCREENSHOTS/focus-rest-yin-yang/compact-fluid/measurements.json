@@ -1,0 +1,179 @@
+[
+  {
+    "viewport": "desktop",
+    "width": 1366,
+    "scrollWidth": 1366,
+    "actions": [
+      {
+        "label": "Circle",
+        "height": 44
+      },
+      {
+        "label": "Vertical bar",
+        "height": 44
+      },
+      {
+        "label": "Yin Yang",
+        "height": 44
+      },
+      {
+        "label": "Ticked",
+        "height": 44
+      },
+      {
+        "label": "Fluid",
+        "height": 44
+      },
+      {
+        "label": "Quick",
+        "height": 44
+      },
+      {
+        "label": "Bank",
+        "height": 44
+      },
+      {
+        "label": "Combined",
+        "height": 44
+      },
+      {
+        "label": "Back to activity↗",
+        "height": 56
+      },
+      {
+        "label": "Resume rest",
+        "height": 44
+      },
+      {
+        "label": "Reset activity",
+        "height": 44
+      },
+      {
+        "label": "Finish activity",
+        "height": 44
+      },
+      {
+        "label": "Use banked rest",
+        "height": 44
+      }
+    ]
+  },
+  {
+    "viewport": "mobile-360",
+    "width": 360,
+    "scrollWidth": 360,
+    "actions": [
+      {
+        "label": "Circle",
+        "height": 44
+      },
+      {
+        "label": "Vertical bar",
+        "height": 44
+      },
+      {
+        "label": "Yin Yang",
+        "height": 44
+      },
+      {
+        "label": "Ticked",
+        "height": 44
+      },
+      {
+        "label": "Fluid",
+        "height": 44
+      },
+      {
+        "label": "Quick",
+        "height": 44
+      },
+      {
+        "label": "Bank",
+        "height": 44
+      },
+      {
+        "label": "Combined",
+        "height": 44
+      },
+      {
+        "label": "Back to activity↗",
+        "height": 56
+      },
+      {
+        "label": "Resume rest",
+        "height": 44
+      },
+      {
+        "label": "Reset activity",
+        "height": 44
+      },
+      {
+        "label": "Finish activity",
+        "height": 44
+      },
+      {
+        "label": "Use banked rest",
+        "height": 44
+      }
+    ]
+  },
+  {
+    "viewport": "mobile-412",
+    "width": 412,
+    "scrollWidth": 412,
+    "actions": [
+      {
+        "label": "Circle",
+        "height": 44
+      },
+      {
+        "label": "Vertical bar",
+        "height": 44
+      },
+      {
+        "label": "Yin Yang",
+        "height": 44
+      },
+      {
+        "label": "Ticked",
+        "height": 44
+      },
+      {
+        "label": "Fluid",
+        "height": 44
+      },
+      {
+        "label": "Quick",
+        "height": 44
+      },
+      {
+        "label": "Bank",
+        "height": 44
+      },
+      {
+        "label": "Combined",
+        "height": 44
+      },
+      {
+        "label": "Back to activity↗",
+        "height": 56
+      },
+      {
+        "label": "Resume rest",
+        "height": 44
+      },
+      {
+        "label": "Reset activity",
+        "height": 44
+      },
+      {
+        "label": "Finish activity",
+        "height": 44
+      },
+      {
+        "label": "Use banked rest",
+        "height": 44
+      }
+    ]
+  }
+]

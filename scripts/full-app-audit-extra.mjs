@@ -1,0 +1,80 @@
+import { chromium } from '@playwright/test';
+import { mkdir, writeFile } from 'node:fs/promises';
+
+const baseURL = 'https://timeslice-gemini-bolt-exp-njwt.vercel.app';
+const directory = 'UI_REFRESH_SCREENSHOTS/full-app-audit-2026-10-03';
+await mkdir(directory, { recursive: true });
+const browser = await chromium.launch();
+const findings = [];
+for (const [name, width, height] of [['desktop', 1366, 768], ['mobile-360', 360, 800], ['mobile-412', 412, 915]]) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
+  const page = await context.newPage();
+  const capture = async (surface) => page.screenshot({ path: `${directory}/${name}-${surface}.png`, fullPage: false });
+  const save = async (title, value) => {
+    const editor = page.getByRole('dialog', { name: title, exact: true });
+    await editor.getByLabel('Name', { exact: true }).fill(value);
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+  };
+  await page.goto(baseURL);
+  await page.getByRole('button', { name: 'Manage Activities and Tasks' }).click();
+  await page.getByRole('button', { name: '+ Folder', exact: true }).click();
+  await save('Add folder', 'Client work');
+  await page.getByRole('button', { name: '+ List', exact: true }).click();
+  let editor = page.getByRole('dialog', { name: 'Add list', exact: true });
+  await editor.getByLabel('Name', { exact: true }).fill('Website refresh');
+  await editor.getByLabel('Parent folder').selectOption({ label: 'Client work' });
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '+ Area', exact: true }).click();
+  await save('Add Life Area', 'Professional work');
+  await page.getByRole('button', { name: '+ Activity', exact: true }).click();
+  editor = page.getByRole('dialog', { name: 'Add reusable activity', exact: true });
+  await editor.getByLabel('Name', { exact: true }).fill('Design review');
+  await capture('activity-editor');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  for (const [title, minutes] of [['Review proposal', '35'], ['Draft client update', '20']]) {
+    await page.getByRole('button', { name: '+ Task', exact: true }).click();
+    editor = page.getByRole('dialog', { name: 'Add task', exact: true });
+    await editor.getByLabel('Name', { exact: true }).fill(title);
+    await editor.getByLabel('Estimate (minutes)').fill(minutes);
+    await editor.getByLabel('Date', { exact: true }).fill(await page.evaluate(() => {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }));
+    if (title === 'Review proposal') await capture('task-editor');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+  }
+  await capture('organizer-populated');
+  await page.getByRole('button', { name: 'Back to Timer' }).click();
+  await page.getByRole('tab', { name: 'Daily', exact: true }).click();
+  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+  await capture('planner-onboarding');
+  await page.getByRole('button', { name: 'Enable shared Daily planner' }).click();
+  await page.getByTestId('tasks-daily-planner').waitFor();
+  await capture('shared-daily-populated');
+  await page.getByRole('tab', { name: 'Session', exact: true }).click();
+  await page.getByRole('button', { name: 'Add from Tasks', exact: true }).click();
+  await capture('session-task-picker');
+  await page.getByRole('button', { name: /Review proposal/ }).click();
+  await page.getByRole('button', { name: 'Distribute', exact: true }).click();
+  await page.getByRole('button', { name: 'Start Session', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const transfer = page.getByTitle('Transfer time to vault').first();
+  const priority = page.getByTitle('Mark as priority').first();
+  findings.push({ viewport: name, activeTransfer: await transfer.boundingBox(), activePriority: await priority.boundingBox() });
+  await page.getByRole('button', { name: 'Add sub-activity to Review proposal' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add sub-activity', exact: true });
+  await sheet.getByLabel('Name', { exact: true }).fill('Review copy');
+  await sheet.getByLabel('Auto-spread parent time').check();
+  await capture('auto-spread');
+  await page.keyboard.press('Escape');
+  findings.at(-1).subactivityEscapeCloses = !(await sheet.isVisible());
+  if (await sheet.isVisible()) await sheet.getByRole('button', { name: 'Close sub-activity sheet' }).click();
+  await context.close();
+}
+await browser.close();
+await writeFile(`${directory}/extra-findings.json`, JSON.stringify(findings, null, 2));
+console.log(JSON.stringify({ captures: 21, findings }, null, 2));

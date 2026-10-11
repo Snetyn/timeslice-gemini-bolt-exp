@@ -46,6 +46,7 @@ import {
   type TaskOccurrenceRecord,
   type TaskRecurrenceRule,
 } from "../domain/taskPlanning";
+import { estimateFromCompletedTasks } from "../domain/planningReview";
 
 type Editor =
   | { type: "new-task" }
@@ -353,7 +354,7 @@ export function UnifiedOrganizer({
 
   return (
     <div
-      className="fixed inset-0 z-[86] bg-slate-50"
+      className="ts-organizer fixed inset-0 z-[86] bg-slate-50"
       role="dialog"
       aria-modal="true"
       aria-labelledby="organizer-title"
@@ -1129,6 +1130,7 @@ function OrganizerEditor({
     task?.status || "inbox",
   );
   const [localError, setLocalError] = useState("");
+  const estimateSuggestion = estimateFromCompletedTasks(snapshot.occurrences, definition?.id || task?.activityDefinitionId, task?.id);
   const lists = snapshot.collections.filter(
     (item) =>
       item.kind === "list" &&
@@ -1536,6 +1538,13 @@ function OrganizerEditor({
               className="mt-1 min-h-11 w-full rounded-lg border px-3 text-base"
             />
           </label>
+        )}
+        {supportsDuration && estimateSuggestion && (
+          <div className="mt-2 rounded border border-indigo-200 bg-indigo-50 p-3 text-sm">
+            <p>History suggests {estimateSuggestion.minutes} min · {estimateSuggestion.sampleCount} measured completions · range {estimateSuggestion.minimumMinutes}–{estimateSuggestion.maximumMinutes} min.</p>
+            <button type="button" className="mt-2 min-h-11 rounded border border-indigo-300 px-3 font-semibold" onClick={() => setDuration(String(estimateSuggestion.minutes))}>Use suggested estimate</button>
+            <p className="mt-1 text-slate-600">Median of completed Shared Tasks, not individual pause intervals. Changes this draft only; Save is still required.</p>
+          </div>
         )}
         {editor.type === "new-task" && (
           <label className="mt-2 flex min-h-11 items-center gap-2 rounded-lg bg-indigo-50 px-3 text-sm">

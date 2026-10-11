@@ -26,6 +26,7 @@ export type SessionHierarchyActivity = {
   tags?: string[];
   parentActivityId?: string;
   ownTimerCompleted?: boolean;
+  autoSpreadSubActivities?: boolean;
   completedElapsedSeconds?: number;
   subActivityFunding?: SubActivityFunding;
   [key: string]: unknown;
@@ -248,6 +249,54 @@ const recalculatePercentages = <T extends SessionHierarchyActivity>(
   })) as T[];
 };
 
+/** Repartition only unspent family seconds; elapsed work is never recreated. */
+export function spreadSessionSubActivities<T extends SessionHierarchyActivity>(
+  source: T[],
+  parentId: string,
+): T[] {
+  const parent = source.find((activity) => activity.id === parentId);
+  if (!parent?.autoSpreadSubActivities || !isOrdinaryCountdown(parent))
+    return source;
+  const children = source.filter(
+    (activity) =>
+      activity.parentActivityId === parentId &&
+      !activity.isCompleted &&
+      isOrdinaryCountdown(activity),
+  );
+  if (!children.length) return source;
+  const total =
+    activityRemaining(parent) +
+    children.reduce((sum, child) => sum + activityRemaining(child), 0);
+  const share = Math.floor(total / children.length);
+  const remainder = total % children.length;
+  const updated = source.map((activity) => {
+    const index = children.findIndex((child) => child.id === activity.id);
+    if (activity.id !== parentId && index < 0) return activity;
+    const remaining = index < 0 ? 0 : share + (index < remainder ? 1 : 0);
+    const elapsed = Math.max(
+      0,
+      Number(activity.duration || 0) * 60 -
+        Number(activity.timeRemaining ?? Number(activity.duration || 0) * 60),
+    );
+    return {
+      ...activity,
+      duration: (elapsed + remaining) / 60,
+      originalPlannedSeconds: elapsed + remaining,
+      timeRemaining: remaining,
+      ...(index < 0
+        ? { ownTimerCompleted: true, isCompleted: false }
+        : {
+            subActivityFunding: {
+              fundedSeconds: remaining,
+              donatedSecondsById: { [parentId]: remaining },
+              operations: [],
+            },
+          }),
+    } as T;
+  });
+  return recalculatePercentages(updated);
+}
+
 export function addSessionSubActivity<
   T extends SessionHierarchyActivity,
 >(options: {
@@ -263,6 +312,62 @@ export function addSessionSubActivity<
     (activity) => activity.id === options.parentId,
   );
   const name = String(options.child.name || "").trim();
+  if (parent?.autoSpreadSubActivities) {
+    const siblings = activities.filter(
+      (activity) => activity.parentActivityId === parent.id,
+    );
+    const budget =
+      activityRemaining(parent) +
+      siblings
+        .filter((activity) => !activity.isCompleted)
+        .reduce((sum, child) => sum + activityRemaining(child), 0);
+    if (
+      parent.isCompleted ||
+      !isOrdinaryCountdown(parent) ||
+      parent.parentActivityId ||
+      !name ||
+      budget <= 0 ||
+      activities.some((activity) => activity.id === options.child.id) ||
+      siblings.some(
+        (child) =>
+          child.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase(),
+      )
+    ) {
+      throw new Error("Invalid sub-activity request");
+    }
+    const child = {
+      ...options.child,
+      id: options.child.id,
+      name,
+      color:
+        options.child.color || subActivityColor(parent.color, options.child.id),
+      duration: 0,
+      timeRemaining: 0,
+      originalPlannedSeconds: 0,
+      percentage: 0,
+      countUp: false,
+      isCompleted: false,
+      parentActivityId: parent.id,
+      tags: [...(parent.tags || [])],
+    } as T;
+    const next = spreadSessionSubActivities(
+      normalizeSessionHierarchy([...activities, child]),
+      parent.id,
+    );
+    const funded = activityRemaining(
+      next.find((activity) => activity.id === child.id)!,
+    );
+    return {
+      activities: next,
+      preview: {
+        maximumSeconds: budget,
+        requestedSeconds: funded,
+        fundedSeconds: funded,
+        donatedSecondsById: {},
+        valid: true,
+      },
+    };
+  }
   const duplicate = activities.some(
     (activity) =>
       activity.parentActivityId === options.parentId &&
@@ -481,7 +586,10 @@ export function removeSessionSubActivity<
     remaining = 0;
   }
   return {
-    activities: recalculatePercentages(next),
+    activities: spreadSessionSubActivities(
+      recalculatePercentages(next),
+      child.parentActivityId,
+    ),
     vaultSeconds: seconds(options.vaultSeconds) + Math.max(0, remaining),
     restoredSecondsById,
   };

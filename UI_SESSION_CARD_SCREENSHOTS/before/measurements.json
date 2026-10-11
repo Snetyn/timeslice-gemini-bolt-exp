@@ -1,0 +1,332 @@
+[
+  {
+    "viewport": "desktop",
+    "width": 1366,
+    "documentWidth": 1366,
+    "cards": [
+      {
+        "id": "session-activity-design",
+        "height": 150,
+        "width": 782,
+        "inputs": [
+          {
+            "value": "Design review with a very long activity name that should fit gracefully",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "40",
+            "disabled": false,
+            "type": "number"
+          },
+          {
+            "value": "48",
+            "disabled": false,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-child",
+        "height": 150,
+        "width": 762,
+        "inputs": [
+          {
+            "value": "Review typography",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "20",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "24",
+            "disabled": true,
+            "type": "number"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-writing",
+        "height": 150,
+        "width": 782,
+        "inputs": [
+          {
+            "value": "Write release notes",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "40",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "48",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-research",
+        "height": 142,
+        "width": 782,
+        "inputs": [
+          {
+            "value": "Open-ended research",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "0",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "0",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": "mobile-360",
+    "width": 360,
+    "documentWidth": 360,
+    "cards": [
+      {
+        "id": "session-activity-design",
+        "height": 254,
+        "width": 318,
+        "inputs": [
+          {
+            "value": "Design review with a very long activity name that should fit gracefully",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "40",
+            "disabled": false,
+            "type": "number"
+          },
+          {
+            "value": "48",
+            "disabled": false,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-child",
+        "height": 222,
+        "width": 298,
+        "inputs": [
+          {
+            "value": "Review typography",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "20",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "24",
+            "disabled": true,
+            "type": "number"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-writing",
+        "height": 254,
+        "width": 318,
+        "inputs": [
+          {
+            "value": "Write release notes",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "40",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "48",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-research",
+        "height": 202,
+        "width": 318,
+        "inputs": [
+          {
+            "value": "Open-ended research",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "0",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "0",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "viewport": "mobile-412",
+    "width": 412,
+    "documentWidth": 412,
+    "cards": [
+      {
+        "id": "session-activity-design",
+        "height": 254,
+        "width": 370,
+        "inputs": [
+          {
+            "value": "Design review with a very long activity name that should fit gracefully",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "40",
+            "disabled": false,
+            "type": "number"
+          },
+          {
+            "value": "48",
+            "disabled": false,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-child",
+        "height": 222,
+        "width": 350,
+        "inputs": [
+          {
+            "value": "Review typography",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "20",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "24",
+            "disabled": true,
+            "type": "number"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-writing",
+        "height": 254,
+        "width": 370,
+        "inputs": [
+          {
+            "value": "Write release notes",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "40",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "48",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "id": "session-activity-research",
+        "height": 202,
+        "width": 370,
+        "inputs": [
+          {
+            "value": "Open-ended research",
+            "disabled": false,
+            "type": "text"
+          },
+          {
+            "value": "0",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "0",
+            "disabled": true,
+            "type": "number"
+          },
+          {
+            "value": "on",
+            "disabled": false,
+            "type": "checkbox"
+          }
+        ]
+      }
+    ]
+  }
+]

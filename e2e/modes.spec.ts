@@ -113,6 +113,7 @@ test("session percentages, minutes and allocation slider stay synchronized", asy
   ).toHaveValue("36");
 
   const slider = page.getByTestId("allocation-slider");
+  await slider.scrollIntoViewIfNeeded();
   const box = await slider.boundingBox();
   if (!box) throw new Error("Allocation slider was not measurable");
   await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);

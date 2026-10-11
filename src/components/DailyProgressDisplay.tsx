@@ -291,7 +291,10 @@ export function DailyProgressDisplay({
   onHideCompletedChange?: (hide: boolean) => void;
 }) {
   return (
-    <section className="space-y-3" aria-labelledby="daily-progress-title">
+    <section
+      className="ts-daily-overview space-y-3"
+      aria-labelledby="daily-progress-title"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="daily-progress-title" className="text-base font-semibold">
           Task overview

@@ -380,7 +380,7 @@ export function TagRatioPanel({
 
   return (
     <section
-      className="space-y-2 rounded-xl border border-slate-200 bg-gradient-to-br from-white to-indigo-50/40 p-2.5"
+      className="ts-tag-ratios space-y-2 rounded-xl border border-slate-200 bg-gradient-to-br from-white to-indigo-50/40 p-2.5"
       aria-label={`${mode === "session" ? "Session" : "Daily"} tag ratios`}
       data-testid={`${mode}-tag-ratio-panel`}
     >

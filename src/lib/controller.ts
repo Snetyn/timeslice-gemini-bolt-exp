@@ -21,6 +21,7 @@ let state: ControllerState = {
   supported: typeof navigator !== "undefined" && "locks" in navigator,
 };
 const listeners = new Set<() => void>();
+let beforeYield: (() => Promise<void>) | undefined;
 const channel =
   typeof BroadcastChannel === "undefined"
     ? null
@@ -42,7 +43,7 @@ const setState = (next: Partial<ControllerState>) => {
 
 channel?.addEventListener(
   "message",
-  (
+  async (
     event: MessageEvent<{
       type?: string;
       instanceId?: string;
@@ -52,7 +53,14 @@ channel?.addEventListener(
     if (event.data?.instanceId === instanceId) return;
     if (event.data?.type === "takeover-request" && state.isController) {
       // Explicit request from the user in another window: flush first, then yield.
-      releaseLock?.();
+      setState({ isController: false });
+      try {
+        await beforeYield?.();
+        releaseLock?.();
+      } catch (error) {
+        setState({ isController: true });
+        console.error("Could not checkpoint timers before takeover", error);
+      }
       return;
     }
     if (event.data?.type === "controller" && event.data.isController) {
@@ -62,6 +70,9 @@ channel?.addEventListener(
 );
 
 export const timerController = {
+  setBeforeYield(checkpoint: () => Promise<void>) {
+    beforeYield = checkpoint;
+  },
   getSnapshot: () => state,
   subscribe(listener: () => void) {
     listeners.add(listener);

@@ -40,6 +40,7 @@ export type PersistedSessionActivity = {
   manualOnly?: boolean;
   parentActivityId?: string;
   ownTimerCompleted?: boolean;
+  autoSpreadSubActivities?: boolean;
   subActivityFunding?: SubActivityFunding;
   showOnBar?: boolean;
   sharedId?: string;
@@ -209,6 +210,7 @@ export const normalizePersistedSessionActivity = (
         ? value.parentActivityId.trim()
         : undefined,
     ownTimerCompleted: Boolean(value.ownTimerCompleted),
+    autoSpreadSubActivities: value.autoSpreadSubActivities === true,
     subActivityFunding: normalizeSubActivityFunding(value.subActivityFunding),
     showOnBar: value.showOnBar !== false,
     tags: Array.isArray(value.tags)

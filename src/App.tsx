@@ -20,6 +20,15 @@ import { InsightsSheet } from "./components/InsightsSheet";
 import { UnifiedOrganizer } from "./components/UnifiedOrganizer";
 import { DailyPlanner } from "./components/DailyPlanner";
 import { SessionTaskPicker } from "./components/SessionTaskPicker";
+import { SessionPlanningTools } from "./components/SessionPlanningTools";
+import { FocusRestMode } from "./components/FocusRestMode";
+import { createFocusRest, normalizeFocusRest, startFocusRest, prepareFocusRestBank, advanceFocusRest, switchFocusRest, pauseFocusRest, resetFocusRest, finishFocusRest, focusRestBusy as isFocusRestBusy } from "./domain/focusRest";
+import { OverlayFrame } from "./components/OverlayFrame";
+import { WorkspaceBackupControls } from "./components/WorkspaceBackupControls";
+import { SettingsJumpLinks } from "./components/SettingsJumpLinks";
+import { InterruptionCapture } from "./components/InterruptionCapture";
+import { instantiatePreset, fitSelectedWork } from "./domain/sessionPreset";
+import { timeSliceDb } from "./data/timesliceDb";
 import { TimeAllocationDialog } from "./components/TimeAllocationDialog";
 import { TagRatioPanel } from "./components/TagRatioPanel";
 import { DailyProgressDisplay } from "./components/DailyProgressDisplay";
@@ -29,6 +38,10 @@ import {
   ActivityTagPicker,
 } from "./components/ActivityTagPicker";
 import { TagSectionBoundary } from "./components/TagSectionBoundary";
+import {
+  SummaryStrip,
+  WorkspaceFrame,
+} from "./components/WorkspacePrimitives";
 import { confirmAllocation } from "./domain/timeAllocation";
 import {
   buildCanonicalTags,
@@ -75,6 +88,7 @@ import {
   normalizeSessionHierarchy,
   previewSubActivityFunding,
   removeSessionSubActivity,
+  spreadSessionSubActivities,
   reorderSessionHierarchy,
   type SubActivityFunding,
 } from "./domain/sessionSubActivities";
@@ -202,6 +216,7 @@ interface Activity {
   sessionRewardConsumedSeconds?: number;
   parentActivityId?: string;
   ownTimerCompleted?: boolean;
+  autoSpreadSubActivities?: boolean;
   subActivityFunding?: SubActivityFunding;
   // Optional per-activity time window overrides (HH:MM 24h). If set, they take precedence over template window.
   startTime?: string;
@@ -477,7 +492,7 @@ const Button: React.FC<ButtonProps> = ({
   };
   return (
     <button
-      className={`${baseClasses} ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
+      className={`ts-button ts-button-${variant} ${baseClasses} ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
       {...props}
     >
       {children}
@@ -501,7 +516,7 @@ interface BasicChildrenProps {
 }
 const Card: React.FC<BasicChildrenProps> = ({ className = "", children }) => (
   <div
-    className={`rounded-lg border bg-white text-slate-950 shadow-sm ${className}`}
+    className={`ts-card rounded-lg border bg-white text-slate-950 shadow-sm ${className}`}
   >
     {children}
   </div>
@@ -511,7 +526,7 @@ const CardHeader: React.FC<BasicChildrenProps> = ({
   children,
 }) => (
   <div
-    className={`flex flex-col space-y-1 sm:space-y-1.5 p-3 sm:p-4 md:p-6 ${className}`}
+    className={`ts-card-header flex flex-col space-y-1 sm:space-y-1.5 p-3 sm:p-4 md:p-6 ${className}`}
   >
     {children}
   </div>
@@ -529,7 +544,7 @@ const CardTitle: React.FC<BasicChildrenProps> = ({
 const CardContent: React.FC<BasicChildrenProps> = ({
   className = "",
   children,
-}) => <div className={`p-3 sm:p-4 md:p-6 pt-0 ${className}`}>{children}</div>;
+}) => <div className={`ts-card-content p-3 sm:p-4 md:p-6 pt-0 ${className}`}>{children}</div>;
 
 // Mobile Zoom Utilities
 const getMobileClasses = (zoomLevel: string) => {
@@ -1130,7 +1145,7 @@ const RPGStatsChart = ({
       <svg
         width={effectiveSize}
         height={effectiveSize}
-        className="bg-slate-50 rounded-lg border transition-all duration-500 ease-in-out"
+        className="ts-allocation-chart bg-slate-50 rounded-lg border transition-all duration-500 ease-in-out"
         viewBox={`0 0 ${effectiveSize} ${effectiveSize}`}
         preserveAspectRatio="xMidYMid meet"
       >
@@ -4039,6 +4054,7 @@ const SiphonTimeModal = ({
 // Add Activity Modal Component (NEW)
 interface AddActivityModalProps {
   isOpen: boolean;
+  allowRepeatAdd?: boolean;
   onClose: () => void;
   // Allow passing category and tags from modal
   onAdd: (
@@ -4073,6 +4089,7 @@ interface AddActivityModalProps {
 
 const AddActivityModal = ({
   isOpen,
+  allowRepeatAdd = true,
   onClose,
   onAdd,
   templates = [],
@@ -4120,6 +4137,32 @@ const AddActivityModal = ({
   const [selectedTemplate, setSelectedTemplate] =
     useState<ActivityTemplate | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [addedMessage, setAddedMessage] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const bulkInputRef = useRef<HTMLTextAreaElement>(null);
+  const entryViewportRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const updateViewport = () => {
+      entryViewportRef.current?.style.setProperty(
+        "--ts-entry-viewport",
+        `${viewport.height}px`,
+      );
+      entryViewportRef.current?.style.setProperty(
+        "--ts-entry-top",
+        `${viewport.offsetTop}px`,
+      );
+    };
+    updateViewport();
+    viewport.addEventListener("resize", updateViewport);
+    viewport.addEventListener("scroll", updateViewport);
+    return () => {
+      viewport.removeEventListener("resize", updateViewport);
+      viewport.removeEventListener("scroll", updateViewport);
+    };
+  }, []);
   const [presetMinutes, setPresetMinutes] = useState(0);
   const [presetSeconds, setPresetSeconds] = useState(0);
   const [usePresetTime, setUsePresetTime] = useState(false);
@@ -4149,7 +4192,7 @@ const AddActivityModal = ({
 
   if (!isOpen) return null;
 
-  const handleAdd = () => {
+  const handleAdd = (keepOpen = false) => {
     let name = activityName.trim();
     // Prefer a distinct color different from existing activities (daily + session)
     const existingColorsList: string[] = (existingColors || []).filter(Boolean);
@@ -4190,7 +4233,14 @@ const AddActivityModal = ({
     setUseCountUp(false);
     setSelectedCategory(undefined);
     setSelectedTagIds([]);
-    onClose();
+    setNewTagText("");
+    setShowOptions(false);
+    if (keepOpen) {
+      setAddedMessage(`Added “${name}”. Ready for another.`);
+      window.requestAnimationFrame(() => nameInputRef.current?.focus());
+    } else {
+      onClose();
+    }
   };
 
   const handleSaveAsTemplate = () => {
@@ -4204,7 +4254,8 @@ const AddActivityModal = ({
   };
 
   const handleKeyPress = (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat) {
+      e.preventDefault();
       handleAdd();
     }
   };
@@ -4233,14 +4284,27 @@ const AddActivityModal = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <Card className="max-h-[92dvh] w-full max-w-md mx-4 overflow-y-auto">
-        <CardHeader>
-          <CardTitle className="text-lg text-center">
-            Add New Activity
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
+    <div ref={entryViewportRef}>
+      <OverlayFrame
+        open={isOpen}
+        onClose={handleClose}
+        labelledBy="add-activity-title"
+        className="ts-add-activity"
+      >
+        <header className="ts-entry-header">
+          <div>
+            <h2 id="add-activity-title">Add New Activity</h2>
+            <p>Name it and add. Everything else is optional.</p>
+          </div>
+          <Button
+            variant="ghost"
+            aria-label="Close add activity"
+            onClick={handleClose}
+          >
+            <Icon name="x" className="h-5 w-5" />
+          </Button>
+        </header>
+        <div className="ts-entry-body space-y-4">
           <div
             className="grid grid-cols-2 rounded-lg bg-slate-100 p-1"
             aria-label="Activity entry mode"
@@ -4250,7 +4314,15 @@ const AddActivityModal = ({
                 key={mode}
                 type="button"
                 aria-pressed={entryMode === mode}
-                onClick={() => setEntryMode(mode)}
+                onClick={() => {
+                  setEntryMode(mode);
+                  window.requestAnimationFrame(() =>
+                    (mode === "single"
+                      ? nameInputRef.current
+                      : bulkInputRef.current
+                    )?.focus(),
+                  );
+                }}
                 className={`min-h-11 rounded-md text-sm font-semibold capitalize ${
                   entryMode === mode
                     ? "bg-white text-indigo-700 shadow-sm"
@@ -4261,302 +4333,366 @@ const AddActivityModal = ({
               </button>
             ))}
           </div>
-          <div className={entryMode === "single" ? "space-y-3" : "hidden"}>
-            {/* Template Selection */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm">Quick Templates</Label>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowTemplates(!showTemplates)}
-                  className="h-6 px-2 text-xs"
+          {entryMode === "single" && (
+            <div className="space-y-3">
+              {/* Custom Name Input */}
+              <div className="space-y-2">
+                <Label
+                  htmlFor="new-activity-name"
+                  className="text-sm font-semibold"
                 >
-                  {showTemplates ? "Hide" : "Show"} ({templates.length})
-                </Button>
-              </div>
-
-              {showTemplates && (
-                <div className="grid grid-cols-2 gap-2 max-h-32 overflow-y-auto">
-                  {templates.map((template) => (
-                    <Button
-                      key={template.id}
-                      variant={
-                        selectedTemplate?.id === template.id
-                          ? "default"
-                          : "outline"
-                      }
-                      size="sm"
-                      onClick={() => {
-                        setSelectedTemplate(template);
-                        setActivityName(template.name);
-                        // Remove color selection - colors are now random
-                        setSelectedCategory(template.category);
-                        setSelectedTagIds(template.tags || []);
-                      }}
-                      className="h-8 text-xs justify-start"
-                    >
-                      <div
-                        className="w-3 h-3 rounded-full mr-2"
-                        style={{ backgroundColor: template.color }}
-                      />
-                      {template.name}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Custom Name Input */}
-            <div className="space-y-2">
-              <Label className="text-base">Or enter custom name:</Label>
-              <Input
-                type="text"
-                placeholder="e.g., Study Math, Exercise, Reading..."
-                value={activityName}
-                onChange={(e) => {
-                  setActivityName(e.target.value);
-                  setSelectedTemplate(null); // Clear template selection when typing
-                  // Remove color clearing - colors are now random
-                }}
-                onKeyPress={handleKeyPress}
-                autoFocus
-                className="text-base py-3"
-              />
-            </div>
-
-            {/* Category Selection with create option (typed input) */}
-            <div className="space-y-2">
-              <Label className="text-sm">Category</Label>
-              <div className="flex items-center gap-2">
-                <input
-                  className="w-full border rounded-md h-9 px-2 text-sm"
-                  placeholder="Type a category or leave blank"
-                  value={selectedCategory || ""}
-                  onChange={(e) =>
-                    setSelectedCategory(e.target.value || undefined)
-                  }
-                  list="manage-categories-list"
-                />
-                <datalist id="manage-categories-list">
-                  {customCategories.map((cat) => (
-                    <option key={cat} value={cat} />
-                  ))}
-                </datalist>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-9"
-                  onClick={() => {
-                    const v = (selectedCategory || "").trim().toLowerCase();
-                    if (v) {
-                      onAddCategory?.(v);
-                      setSelectedCategory(v);
-                    }
+                  Activity name
+                </Label>
+                <Input
+                  id="new-activity-name"
+                  ref={nameInputRef}
+                  data-overlay-autofocus
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  type="text"
+                  placeholder="e.g., Study Math, Exercise, Reading..."
+                  value={activityName}
+                  onChange={(e) => {
+                    setActivityName(e.target.value);
+                    setSelectedTemplate(null); // Clear template selection when typing
+                    // Remove color clearing - colors are now random
                   }}
-                >
-                  New
-                </Button>
-              </div>
-            </div>
-
-            {/* Tags multi-select with create option (using Manage Activities tags) */}
-            <div className="space-y-2">
-              <Label className="text-sm">Tags</Label>
-              {customTags.length === 0 ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500">No tags yet.</span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7"
-                    onClick={() => {
-                      const name = prompt("New tag name?");
-                      if (name) {
-                        const nm = name.trim().toLowerCase();
-                        if (nm) {
-                          onAddCustomTag?.(nm);
-                          setSelectedTagIds((prev) =>
-                            Array.from(new Set([...prev, nm])),
-                          );
-                        }
-                      }
-                    }}
-                  >
-                    Create one
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-2 max-h-28 overflow-y-auto">
-                    {customTags.map((tagName) => {
-                      // use tagName as id since activities store strings for tags
-                      const tagId = tagName;
-                      const checked = selectedTagIds.includes(tagId);
-                      return (
-                        <label
-                          key={tagId}
-                          className="flex items-center gap-2 text-sm"
-                        >
-                          <input
-                            type="checkbox"
-                            className="w-4 h-4"
-                            checked={checked}
-                            onChange={(e) => {
-                              setSelectedTagIds((prev) => {
-                                if (e.target.checked)
-                                  return Array.from(new Set([...prev, tagId]));
-                                return prev.filter((id) => id !== tagId);
-                              });
-                            }}
-                          />
-                          <span className="inline-flex items-center gap-2">
-                            <span className="w-3 h-3 rounded-full bg-gray-400" />
-                            {tagName}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <div className="flex items-center gap-2 mt-1">
-                    <input
-                      className="flex-1 border rounded-md h-8 px-2 text-sm"
-                      placeholder="Type new tag"
-                      value={newTagText}
-                      onChange={(e) => setNewTagText(e.target.value)}
-                      list="manage-tags-list"
-                    />
-                    <datalist id="manage-tags-list">
-                      {customTags.map((tag) => (
-                        <option key={tag} value={tag} />
-                      ))}
-                    </datalist>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8"
-                      onClick={() => {
-                        const nm = (newTagText || "").trim().toLowerCase();
-                        if (nm) {
-                          onAddCustomTag?.(nm);
-                          setSelectedTagIds((prev) =>
-                            Array.from(new Set([...prev, nm])),
-                          );
-                          setNewTagText("");
-                        }
-                      }}
-                    >
-                      New
-                    </Button>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Save as Template Option */}
-            {activityName.trim() && !selectedTemplate && (
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-600">Save this as a template?</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleSaveAsTemplate}
-                  className="h-6 px-2 text-xs"
-                >
-                  Save to List
-                </Button>
-              </div>
-            )}
-
-            {/* Preset Time Option */}
-            <div className="space-y-2 border-t pt-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm">Set preset time?</Label>
-                <Switch
-                  checked={usePresetTime}
-                  onCheckedChange={setUsePresetTime}
-                  id="use-preset-time"
+                  onKeyDown={handleKeyPress}
+                  className="text-base"
                 />
               </div>
 
-              {usePresetTime && (
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center space-x-1">
-                    <Input
-                      type="number"
-                      min="0"
-                      max="999"
-                      value={presetMinutes}
-                      onChange={(e) =>
-                        setPresetMinutes(
-                          Math.max(0, parseInt(e.target.value) || 0),
-                        )
-                      }
-                      className="w-16 text-center"
-                      placeholder="0"
-                    />
-                    <span className="text-xs text-gray-500">min</span>
-                  </div>
-                  <div className="flex items-center space-x-1">
-                    <Input
-                      type="number"
-                      min="0"
-                      max="59"
-                      value={presetSeconds}
-                      onChange={(e) =>
-                        setPresetSeconds(
-                          Math.max(
-                            0,
-                            Math.min(59, parseInt(e.target.value) || 0),
-                          ),
-                        )
-                      }
-                      className="w-16 text-center"
-                      placeholder="0"
-                    />
-                    <span className="text-xs text-gray-500">sec</span>
-                  </div>
-                  {(presetMinutes > 0 || presetSeconds > 0) && (
-                    <span className="text-xs text-blue-600">
-                      Total: {presetMinutes}:
-                      {presetSeconds.toString().padStart(2, "0")}
+              {templates.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-500">
+                      Quick Templates
                     </span>
-                  )}
+                    {templates.length > 4 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={showTemplates}
+                        onClick={() => setShowTemplates(!showTemplates)}
+                      >
+                        {showTemplates
+                          ? "Show fewer"
+                          : `All (${templates.length})`}
+                      </Button>
+                    )}
+                  </div>
+                  <div className="ts-entry-templates">
+                    {(showTemplates ? templates : templates.slice(0, 4)).map(
+                      (template) => (
+                        <Button
+                          key={template.id}
+                          title={template.name}
+                          aria-pressed={selectedTemplate?.id === template.id}
+                          variant={
+                            selectedTemplate?.id === template.id
+                              ? "default"
+                              : "outline"
+                          }
+                          onClick={() => {
+                            setSelectedTemplate(template);
+                            setActivityName(template.name);
+                            setSelectedCategory(template.category);
+                            setSelectedTagIds(template.tags || []);
+                          }}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: template.color }}
+                          />
+                          <span className="truncate">{template.name}</span>
+                        </Button>
+                      ),
+                    )}
+                  </div>
                 </div>
               )}
-            </div>
+              <Button
+                variant="ghost"
+                className="ts-entry-options-toggle"
+                aria-expanded={showOptions}
+                aria-controls="activity-entry-options"
+                onClick={() => setShowOptions(!showOptions)}
+              >
+                <span>More options</span>
+                <span className="text-xs text-slate-500">
+                  {[
+                    selectedCategory,
+                    selectedTagIds.length
+                      ? `${selectedTagIds.length} tags`
+                      : "",
+                    usePresetTime ? `${presetMinutes}m ${presetSeconds}s` : "",
+                    useCountUp ? "Count up" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Tags, time & more"}
+                </span>
+                <span aria-hidden="true">{showOptions ? "−" : "+"}</span>
+              </Button>
+              {showOptions && (
+                <div
+                  id="activity-entry-options"
+                  className="ts-entry-options space-y-3"
+                >
+                  {/* Category Selection with create option (typed input) */}
+                  <div className="space-y-2">
+                    <Label htmlFor="new-activity-category" className="text-sm">
+                      Category
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="new-activity-category"
+                        className="w-full border rounded-md h-9 px-2 text-sm"
+                        placeholder="Type a category or leave blank"
+                        value={selectedCategory || ""}
+                        onChange={(e) =>
+                          setSelectedCategory(e.target.value || undefined)
+                        }
+                        list="manage-categories-list"
+                      />
+                      <datalist id="manage-categories-list">
+                        {customCategories.map((cat) => (
+                          <option key={cat} value={cat} />
+                        ))}
+                      </datalist>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9"
+                        onClick={() => {
+                          const v = (selectedCategory || "")
+                            .trim()
+                            .toLowerCase();
+                          if (v) {
+                            onAddCategory?.(v);
+                            setSelectedCategory(v);
+                          }
+                        }}
+                      >
+                        New
+                      </Button>
+                    </div>
+                  </div>
 
-            {/* Count Up Option */}
-            <div className="space-y-2 border-t pt-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm">Count up timer?</Label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="use-count-up"
-                    className="w-4 h-4"
-                    checked={useCountUp}
-                    onChange={(e) => setUseCountUp(e.target.checked)}
-                  />
-                  <label
-                    htmlFor="use-count-up"
-                    className="text-sm text-gray-600"
-                  >
-                    Count up
-                  </label>
+                  {/* Tags multi-select with create option (using Manage Activities tags) */}
+                  <div className="space-y-2">
+                    <Label className="text-sm">Tags</Label>
+                    {customTags.length === 0 ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-gray-500">
+                          No tags yet.
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7"
+                          onClick={() => {
+                            const name = prompt("New tag name?");
+                            if (name) {
+                              const nm = name.trim().toLowerCase();
+                              if (nm) {
+                                onAddCustomTag?.(nm);
+                                setSelectedTagIds((prev) =>
+                                  Array.from(new Set([...prev, nm])),
+                                );
+                              }
+                            }
+                          }}
+                        >
+                          Create one
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-2 max-h-28 overflow-y-auto">
+                          {customTags.map((tagName) => {
+                            // use tagName as id since activities store strings for tags
+                            const tagId = tagName;
+                            const checked = selectedTagIds.includes(tagId);
+                            return (
+                              <label
+                                key={tagId}
+                                className="flex items-center gap-2 text-sm"
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="w-4 h-4"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    setSelectedTagIds((prev) => {
+                                      if (e.target.checked)
+                                        return Array.from(
+                                          new Set([...prev, tagId]),
+                                        );
+                                      return prev.filter((id) => id !== tagId);
+                                    });
+                                  }}
+                                />
+                                <span className="inline-flex items-center gap-2">
+                                  <span className="w-3 h-3 rounded-full bg-gray-400" />
+                                  {tagName}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1">
+                          <input
+                            className="flex-1 border rounded-md h-8 px-2 text-sm"
+                            placeholder="Type new tag"
+                            value={newTagText}
+                            onChange={(e) => setNewTagText(e.target.value)}
+                            list="manage-tags-list"
+                          />
+                          <datalist id="manage-tags-list">
+                            {customTags.map((tag) => (
+                              <option key={tag} value={tag} />
+                            ))}
+                          </datalist>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8"
+                            onClick={() => {
+                              const nm = (newTagText || "")
+                                .trim()
+                                .toLowerCase();
+                              if (nm) {
+                                onAddCustomTag?.(nm);
+                                setSelectedTagIds((prev) =>
+                                  Array.from(new Set([...prev, nm])),
+                                );
+                                setNewTagText("");
+                              }
+                            }}
+                          >
+                            New
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Save as Template Option */}
+                  {activityName.trim() && !selectedTemplate && (
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-gray-600">
+                        Save this as a template?
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleSaveAsTemplate}
+                        className="h-6 px-2 text-xs"
+                      >
+                        Save to List
+                      </Button>
+                    </div>
+                  )}
+
+                  {/* Preset Time Option */}
+                  <div className="space-y-2 border-t pt-3">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="use-preset-time" className="text-sm">
+                        Set preset time?
+                      </Label>
+                      <Switch
+                        checked={usePresetTime}
+                        onCheckedChange={setUsePresetTime}
+                        id="use-preset-time"
+                      />
+                    </div>
+
+                    {usePresetTime && (
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center space-x-1">
+                          <Input
+                            type="number"
+                            min="0"
+                            max="999"
+                            aria-label="Preset minutes"
+                            inputMode="numeric"
+                            value={presetMinutes}
+                            onChange={(e) =>
+                              setPresetMinutes(
+                                Math.max(0, parseInt(e.target.value) || 0),
+                              )
+                            }
+                            className="w-16 text-center"
+                            placeholder="0"
+                          />
+                          <span className="text-xs text-gray-500">min</span>
+                        </div>
+                        <div className="flex items-center space-x-1">
+                          <Input
+                            type="number"
+                            min="0"
+                            max="59"
+                            aria-label="Preset seconds"
+                            inputMode="numeric"
+                            value={presetSeconds}
+                            onChange={(e) =>
+                              setPresetSeconds(
+                                Math.max(
+                                  0,
+                                  Math.min(59, parseInt(e.target.value) || 0),
+                                ),
+                              )
+                            }
+                            className="w-16 text-center"
+                            placeholder="0"
+                          />
+                          <span className="text-xs text-gray-500">sec</span>
+                        </div>
+                        {(presetMinutes > 0 || presetSeconds > 0) && (
+                          <span className="text-xs text-blue-600">
+                            Total: {presetMinutes}:
+                            {presetSeconds.toString().padStart(2, "0")}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Count Up Option */}
+                  <div className="space-y-2 border-t pt-3">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm">Count up timer?</Label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          id="use-count-up"
+                          className="w-4 h-4"
+                          checked={useCountUp}
+                          onChange={(e) => setUseCountUp(e.target.checked)}
+                        />
+                        <label
+                          htmlFor="use-count-up"
+                          className="text-sm text-gray-600"
+                        >
+                          Count up
+                        </label>
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      Count-up activities accumulate time instead of counting
+                      down
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <p className="text-xs text-gray-500">
-                Count-up activities accumulate time instead of counting down
+              )}
+              <p className="ts-entry-status" role="status" aria-live="polite">
+                {addedMessage ||
+                  (allowRepeatAdd
+                    ? "Enter a name or choose a template. Add another keeps this open."
+                    : "Enter a name or choose a template.")}
               </p>
             </div>
-
-            {!activityName.trim() && !selectedTemplate && (
-              <p className="text-sm text-gray-500 text-center">
-                Enter a task name or choose a template
-              </p>
-            )}
-          </div>
+          )}
           {entryMode === "bulk" && (
             <div className="space-y-3">
               <div>
@@ -4567,7 +4703,7 @@ const AddActivityModal = ({
                 </p>
               </div>
               <textarea
-                autoFocus
+                ref={bulkInputRef}
                 value={bulkText}
                 onChange={(event) => setBulkText(event.target.value)}
                 aria-label="Bulk activity names"
@@ -4592,31 +4728,35 @@ const AddActivityModal = ({
               </div>
             </div>
           )}
-
-          <div className="flex justify-end space-x-3 pt-2">
-            <Button variant="outline" onClick={handleClose} className="px-6">
-              Cancel
-            </Button>
+        </div>
+        <footer className="ts-entry-footer">
+          <Button variant="ghost" onClick={handleClose}>
+            Cancel
+          </Button>
+          {entryMode === "single" && allowRepeatAdd && (
             <Button
-              onClick={entryMode === "bulk" ? handleBulkAdd : handleAdd}
-              disabled={
-                entryMode === "bulk"
-                  ? bulkResult.names.length === 0
-                  : !selectedTemplate && !activityName.trim()
-              }
-              className="px-6"
+              variant="outline"
+              onClick={() => handleAdd(true)}
+              disabled={!selectedTemplate && !activityName.trim()}
             >
-              {entryMode === "bulk" ? `Add ${bulkResult.names.length}` : "Add"}{" "}
-              {entryMode === "single" &&
-                (selectedTemplate
-                  ? `"${selectedTemplate.name}"`
-                  : activityName.trim()
-                    ? `"${activityName.trim()}"`
-                    : "")}
+              Add another
             </Button>
-          </div>
-        </CardContent>
-      </Card>
+          )}
+          <Button
+            onClick={entryMode === "bulk" ? handleBulkAdd : () => handleAdd()}
+            disabled={
+              entryMode === "bulk"
+                ? bulkResult.names.length === 0
+                : !selectedTemplate && !activityName.trim()
+            }
+            className="ts-entry-submit"
+          >
+            {entryMode === "bulk"
+              ? `Add ${bulkResult.names.length}`
+              : "Add"}{" "}
+          </Button>
+        </footer>
+      </OverlayFrame>
     </div>
   );
 };
@@ -7144,7 +7284,7 @@ const FlowmodoroMode = ({
         : "Quick Break";
 
   return (
-    <div className="max-w-4xl mx-auto p-2 sm:p-4 space-y-3 sm:space-y-4">
+    <div className="ts-flowmodoro-workspace mx-auto max-w-4xl space-y-3 p-2 sm:space-y-4 sm:p-4">
       <div className="text-center">
         <h2 className="text-xl sm:text-2xl font-bold bg-gradient-to-r from-purple-600 to-green-600 bg-clip-text text-transparent">
           🌟 Flowmodoro Mode
@@ -7155,7 +7295,7 @@ const FlowmodoroMode = ({
       </div>
 
       {flowmodoroState.isOnBreak && (
-        <Card className="border-2 border-purple-300 bg-gradient-to-r from-purple-50 to-green-50">
+        <Card className="ts-flowmodoro-break border-2 border-purple-300 bg-gradient-to-r from-purple-50 to-green-50">
           <CardContent className="p-4 sm:p-6 text-center">
             <div className="space-y-4">
               <div className="text-xs font-semibold uppercase tracking-wide text-purple-700">
@@ -7191,7 +7331,7 @@ const FlowmodoroMode = ({
 
       {!flowmodoroState.isOnBreak && (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:gap-3">
+          <div className="ts-flowmodoro-balances grid grid-cols-2 gap-2 sm:gap-3">
             <Card className="border-2 border-green-200">
               <CardContent className="p-3 sm:p-4">
                 <div className="text-xs font-semibold uppercase tracking-wide text-green-700">
@@ -7283,7 +7423,7 @@ const FlowmodoroMode = ({
             </Card>
           </div>
 
-          <Card className="border-2 border-slate-200">
+          <Card className="ts-flowmodoro-source-panel border-2 border-slate-200">
             <CardContent className="p-3 sm:p-4 space-y-3">
               <div className="grid grid-cols-3 gap-2">
                 {(["reserve", "vault", "combined"] as const).map((source) => (
@@ -7398,7 +7538,7 @@ const FlowmodoroMode = ({
       )}
 
       {!flowmodoroState.isOnBreak && (
-        <Card className="border-2 border-gray-200 bg-gray-50">
+        <Card className="ts-flowmodoro-accounting border-2 border-gray-200 bg-gray-50">
           <CardContent className="p-3 text-sm text-gray-600">
             Quick Reserve fills first. Once full, every new reward second moves
             into the Relaxation Vault. Neither balance changes your Session Time
@@ -8169,6 +8309,7 @@ export default function App() {
   );
   const [activityHistoryOpen, setActivityHistoryOpen] = useState(false);
   const [insightsOpen, setInsightsOpen] = useState(false);
+  const [sessionFocusView, setSessionFocusView] = useState(false);
   const [tasksHubOpen, setTasksHubOpen] = useState(false);
   const [decisionCheckpoint, setDecisionCheckpoint] = useState({
     open: false,
@@ -8292,6 +8433,7 @@ export default function App() {
                   ? activity.parentActivityId
                   : undefined,
               ownTimerCompleted: Boolean(activity?.ownTimerCompleted),
+              autoSpreadSubActivities: activity?.autoSpreadSubActivities === true,
               subActivityFunding: activity?.subActivityFunding,
               rewardRestFunding: normalizeRewardRestFunding(
                 activity?.rewardRestFunding,
@@ -9955,6 +10097,76 @@ export default function App() {
     }
   });
   const flowmodoroStateRef = useRef(flowmodoroState);
+  const [focusRestRun, setFocusRestRun] = useState(() => {
+    try { return normalizeFocusRest(JSON.parse(localStorage.getItem("timeSliceFocusRest") || "null")) || createFocusRest(); }
+    catch { return createFocusRest(); }
+  });
+  const focusRestRunRef = useRef(focusRestRun);
+  const focusRestReadyRef = useRef(!isFocusRestBusy(focusRestRun));
+  const focusRestBusy = isFocusRestBusy(focusRestRun);
+  const commitFocusRest = useCallback((result, flush = false) => {
+    if (!timerController.getSnapshot().isController) return;
+    focusRestRunRef.current = result.run;
+    flowmodoroStateRef.current = result.flow;
+    setFocusRestRun(result.run);
+    setFlowmodoroState(result.flow);
+    // Both volatile keys are queued synchronously and flushed together at boundaries.
+    localStorage.setItem("timeSliceFocusRest", JSON.stringify(result.run));
+    localStorage.setItem("timeSliceFlowmodoro", JSON.stringify(result.flow));
+    if (flush) void flushAppStorage();
+  }, []);
+  const handleFocusRestAction = (action, value) => {
+    if (!timerController.getSnapshot().isController) return;
+    if (!focusRestReadyRef.current) return;
+    const nowMs = Date.now();
+    const run = focusRestRunRef.current;
+    const flow = flowmodoroStateRef.current;
+    const config = {
+      ratio: Math.max(1, Math.min(60, Number(settings.flowmodoroRatio) || 5)),
+      quickReserveCapSeconds: Math.max(0, Number(settings.flowmodoroQuickReserveMinutes) || 0) * 60,
+      vaultCapSeconds: Math.max(0, Number(settings.flowmodoroRelaxationVaultMaxMinutes) || 0) * 60,
+      scheduledRewardRestSeconds: scheduledRewardRestSeconds(activitiesRef.current),
+      expiry: settings.flowmodoroRelaxationVaultExpiry || "never",
+      resetTime: settings.flowmodoroResetStartTime || "06:00",
+      quickResetEndTime: settings.flowmodoroResetEndTime || "23:59",
+    };
+    if (action === "start") {
+      if (isFocusRestBusy(run) || isTimerActive || freeFlowActive || singleActivityState.isActive || flow.isOnBreak || dailyActivities.some(a => a.isActive)) return;
+      const result = {
+        run: startFocusRest(value === undefined ? null : value, config, nowMs),
+        flow: prepareFocusRestBank(flow, config, nowMs),
+      };
+      commitFocusRest(result, true);
+    } else if (action === "switch") {
+      const fromIdle = run.status === "idle";
+      if (fromIdle && (isTimerActive || freeFlowActive || singleActivityState.isActive || flow.isOnBreak || dailyActivities.some(a => a.isActive))) return;
+      const fresh = fromIdle || run.status === "completed";
+      // A bank-only break is already finished work, never a hidden running activity.
+      const switchRun = fromIdle ? { ...startFocusRest(null, config, nowMs), status: "completed", workFinished: true } : fresh ? { ...run, config } : run;
+      const switched = switchFocusRest(switchRun, fresh ? prepareFocusRestBank(flow, config, nowMs) : flow, value, nowMs);
+      commitFocusRest(fromIdle && switched.run.phase !== "rest" ? { ...switched, run } : switched, true);
+    }
+    else if (action === "pause") commitFocusRest(pauseFocusRest(run, flow, nowMs), true);
+    else if (action === "reset") commitFocusRest(resetFocusRest(run, flow, nowMs), true);
+    else if (action === "finish") commitFocusRest(finishFocusRest(run, flow, nowMs), true);
+  };
+  useEffect(() => {
+    if (!isFocusRestBusy(focusRestRunRef.current)) return;
+    setCurrentMode("focus-rest");
+    let cancelled = false;
+    focusRestReadyRef.current = false;
+    if (controller.isController) {
+      // Refresh the paired durable checkpoint on takeover before doing catch-up.
+      void timeSliceDb.compatibility.bulkGet(["timeSliceFocusRest", "timeSliceFlowmodoro"]).then(records => {
+        if (cancelled || !timerController.getSnapshot().isController) return;
+        const savedRun = normalizeFocusRest(JSON.parse(records[0]?.value || "null"));
+        const savedFlow = JSON.parse(records[1]?.value || "null");
+        if (savedRun && savedFlow) commitFocusRest(advanceFocusRest(savedRun, savedFlow, Date.now()), true);
+        focusRestReadyRef.current = true;
+      }).catch(error => console.error("Could not restore Focus & Rest checkpoint", error));
+    }
+    return () => { cancelled = true; };
+  }, [controller.isController, commitFocusRest]);
   const currentActivityIndexRef = useRef(currentActivityIndex);
   const sessionPlanFrozenRef = useRef(sessionPlanFrozen);
   useEffect(() => {
@@ -10247,6 +10459,7 @@ export default function App() {
     duration,
     source: "reserve" | "vault" | "combined" = "reserve",
   ) => {
+    if (isFocusRestBusy(focusRestRunRef.current)) return;
     if (!settings.flowmodoroEnabled) return;
     if (isTimerActive && sessionRewardContractRef.current?.status === "active") {
       window.alert(
@@ -10514,6 +10727,7 @@ export default function App() {
     activityDefinitionId,
     momentum,
   ) => {
+    if (isFocusRestBusy(focusRestRunRef.current)) return;
     const now = new Date();
     ensuredSingleRecordingRef.current = adHocActivityId(activityName);
     setSingleActivityState((prev) => ({
@@ -10778,6 +10992,7 @@ export default function App() {
   );
 
   const openQuickAction = () => {
+    if (isFocusRestBusy(focusRestRunRef.current)) return;
     setQuickActionDialog({
       open: true,
       name: "",
@@ -11624,6 +11839,7 @@ export default function App() {
 
   useEffect(() => {
     if (
+      focusRestBusy || currentMode === "focus-rest" ||
       !settings.flowmodoroAutoScheduleBankedRest ||
       sessionRewardEnabled ||
       sessionRewardContractRef.current?.status === "active" ||
@@ -11644,6 +11860,8 @@ export default function App() {
     isTimerActive,
     scheduleBankedRest,
     settings.flowmodoroAutoScheduleBankedRest,
+    focusRestBusy,
+    currentMode,
     settings.flowmodoroBankGoalMinutes,
     sessionRewardEnabled,
   ]);
@@ -11671,6 +11889,14 @@ export default function App() {
 
   const handleTimerTick = useCallback(
     (elapsedSeconds: number, observedAtMs = Date.now()) => {
+      if (isFocusRestBusy(focusRestRunRef.current)) {
+        if (timerController.getSnapshot().isController && focusRestReadyRef.current) {
+          const before = focusRestRunRef.current;
+          const advanced = advanceFocusRest(before, flowmodoroStateRef.current, observedAtMs);
+          commitFocusRest(advanced, advanced.run.status !== before.status || advanced.run.phase !== before.phase);
+        }
+        return; // This clock owns the break; the legacy countdown must not consume it too.
+      }
       // Check for daily flowmodoro reset
       const now = new Date();
       if (currentMode === "daily") {
@@ -12091,6 +12317,7 @@ export default function App() {
     flowmodoroState.isOnBreak && flowmodoroState.breakTimeRemaining > 0;
   useTimerLifecycle({
     enabled:
+      focusRestRun.status === "running" ||
       (isTimerActive && !isPaused) ||
       currentMode === "daily" ||
       hasActiveDailyTimer ||
@@ -12110,6 +12337,7 @@ export default function App() {
   const backgroundStartedAtRef = useRef<number | null>(null);
   const lastForegroundOpportunityRef = useRef("");
   const anyFocusedActivity =
+    focusRestBusy ||
     isTimerActive ||
     freeFlowActive ||
     singleActivityState.isActive ||
@@ -12187,6 +12415,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      if (flowmodoroStateRef.current.activeBreakOwner === "focus-rest") return;
       const persisted = await getTimer("flowmodoro:break");
       if (cancelled) return;
       if (!persisted) {
@@ -12285,6 +12514,7 @@ export default function App() {
           if (keys.includes("timeSliceFlowmodoro")) {
             const next = read("timeSliceFlowmodoro");
             if (next && typeof next === "object") {
+              flowmodoroStateRef.current = next;
               setFlowmodoroState(
                 normalizeFlowRewardFields(
                   next,
@@ -12304,6 +12534,14 @@ export default function App() {
                 Math.max(0, Number(next.currentActivityIndex) || 0),
               );
               setSessionPlanFrozen(Boolean(next.sessionPlanFrozen));
+            }
+          }
+          if (keys.includes("timeSliceFocusRest")) {
+            const next = normalizeFocusRest(read("timeSliceFocusRest"));
+            if (next) {
+              focusRestRunRef.current = next;
+              setFocusRestRun(next);
+              if (isFocusRestBusy(next)) setCurrentMode("focus-rest");
             }
           }
         } catch (error) {
@@ -12334,7 +12572,7 @@ export default function App() {
       }
     };
 
-    if (isTimerActive && !isPaused) {
+    if ((isTimerActive && !isPaused) || focusRestRun.status === "running") {
       acquireWakeLock();
     } else {
       releaseWakeLock();
@@ -12343,7 +12581,7 @@ export default function App() {
     return () => {
       releaseWakeLock();
     };
-  }, [isTimerActive, isPaused, settings.keepScreenAwake]);
+  }, [isTimerActive, isPaused, settings.keepScreenAwake, focusRestRun.status]);
 
   const formatTime = (seconds) => {
     if (seconds >= 0) {
@@ -13139,6 +13377,7 @@ export default function App() {
     momentum,
     activityOverride = null,
   ) => {
+    if (isFocusRestBusy(focusRestRunRef.current)) return;
     console.log("Starting daily activity:", activityId);
     const now = new Date();
     ensuredDailyRecordingRef.current = activityId;
@@ -13338,6 +13577,7 @@ export default function App() {
   });
 
   const startPlannedOccurrence = (occurrence: TaskOccurrenceRecord) => {
+    if (isFocusRestBusy(focusRestRunRef.current)) return;
     const projected = occurrenceToDailyActivity(occurrence);
     setDailyActivities((previous) => [
       projected,
@@ -14095,22 +14335,29 @@ export default function App() {
   );
 
   const createSessionSubActivity = useCallback(
-    (name: string, requestedSeconds: number) => {
+    (name: string, requestedSeconds: number, autoSpread: boolean) => {
       const parentId = subActivityDialog.parentId;
       try {
+        const source = activitiesRef.current.map((activity) => activity.id === parentId
+          ? { ...activity, autoSpreadSubActivities: autoSpread }
+          : activity);
         const childId = subActivityDialog.childId;
         const id =
           childId ||
           `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const result = childId
+        const result = childId && !autoSpread && requestedSeconds === 0 && activitiesRef.current.find((activity) => activity.id === parentId)?.autoSpreadSubActivities
+          ? { activities: source }
+          : childId && autoSpread
+          ? { activities: spreadSessionSubActivities(source, parentId) }
+          : childId
           ? increaseSessionSubActivity({
-              activities: activitiesRef.current,
+              activities: source,
               childId,
               requestedSeconds,
               operationId: `increase-${id}-${Date.now()}`,
             })
           : addSessionSubActivity({
-              activities: activitiesRef.current,
+              activities: source,
               parentId,
               child: { id, name },
               requestedSeconds,
@@ -14517,6 +14764,7 @@ export default function App() {
   };
 
   const startSession = (options = {}) => {
+    if (isFocusRestBusy(focusRestRunRef.current)) return;
     if (Math.abs(totalPercentage - 100) < 0.1 && activities.length > 0) {
       const nowMs = Date.now();
       let startingActivities = activities;
@@ -15121,6 +15369,7 @@ export default function App() {
   };
 
   const handleDecisionStart = (choice: DecisionStart) => {
+    if (isFocusRestBusy(focusRestRunRef.current)) return;
     const definition = choice.definition;
     const momentum =
       choice.reward && choice.opportunity.rewardable
@@ -15844,6 +16093,19 @@ export default function App() {
     totalSessionMinutes * 60,
     sessionRewardDraftSeconds,
   );
+  const sessionValidationBlockers = [
+    ...(activities.length === 0 ? ["Add at least one activity"] : []),
+    ...(Math.abs(totalPercentage - 100) > 0.1
+      ? [`Allocation total is ${Math.round(totalPercentage)}%`]
+      : []),
+    ...(sessionRewardEnabled && !sessionRewardDraftFeasibility.feasible
+      ? ["Reward Rest goal needs more eligible work"]
+      : []),
+    ...(sessionRewardEnabled && rewardBank.scheduledSeconds > 0
+      ? ["Unschedule existing Reward Rest before starting a goal"]
+      : []),
+  ];
+  const sessionIsReady = sessionValidationBlockers.length === 0;
 
   const mainContent =
     currentPage === "manage-activities" ? (
@@ -15942,10 +16204,10 @@ export default function App() {
         })()}
       </div>
     ) : isTimerActive && !quickActionInProgress ? (
-      <div className="max-w-2xl mx-auto">
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="ts-active-session mx-auto max-w-5xl" data-focus-view={sessionFocusView}>
+        <Card className="ts-active-session-card">
+          <CardHeader className="ts-active-header pb-3">
+            <div className="ts-active-action-zone flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle className="text-lg sm:text-xl">
                 TimeSlice Timer
               </CardTitle>
@@ -15962,7 +16224,7 @@ export default function App() {
                   variant="outline"
                   size="sm"
                   onClick={pauseResumeTimer}
-                  className="h-7 w-16 sm:h-8 sm:w-20 text-xs"
+                  className="ts-timer-primary h-7 w-16 sm:h-8 sm:w-20 text-xs"
                 >
                   <Icon
                     name={isPaused ? "play" : "pause"}
@@ -16005,6 +16267,7 @@ export default function App() {
                   variant="outline"
                   size="sm"
                   onClick={openQuickAction}
+                  disabled={focusRestBusy}
                   className="h-7 min-w-0 border-amber-300 px-1 text-[11px] text-amber-800 sm:h-8 sm:px-2 sm:text-xs"
                 >
                   ⚡ Quick
@@ -16012,7 +16275,11 @@ export default function App() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3 pt-0">
+          <CardContent className="ts-active-content space-y-3 pt-0">
+            <div className="ts-focus-tools flex flex-wrap gap-2">
+              <button type="button" className="ts-tool-button" aria-pressed={sessionFocusView} onClick={() => setSessionFocusView(value => !value)}>{sessionFocusView ? "Show all activities" : "Focused timer view"}</button>
+              <InterruptionCapture returnTo={currentActivity?.name || "your Session"} />
+            </div>
             {settings.showMainProgress &&
               (settings.progressView === "circular" ? (
                 <CircularProgress
@@ -16074,7 +16341,7 @@ export default function App() {
                   className="mb-2"
                 />
               ))}
-            <div className="text-center space-y-2">
+            <div className="ts-active-current text-center space-y-2">
               <div className="flex items-center justify-center space-x-2">
                 <div
                   className="w-4 h-4 sm:w-5 sm:h-5 rounded-full"
@@ -16112,7 +16379,7 @@ export default function App() {
                 </Badge>
               )}
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-center">
+            <div className="ts-active-metrics grid grid-cols-1 gap-2 text-center md:grid-cols-3">
               <div className="space-y-0.5">
                 <div className="text-xs text-gray-600">Time Vault</div>
                 <div className="text-lg font-semibold text-green-600">
@@ -16216,48 +16483,10 @@ export default function App() {
                 </div>
               )}
 
-            <div className="space-y-2">
-              <TagSectionBoundary
-                resetKey={`session-ratios:${settings.tagRatioMetric}:${settings.tagMatchMode}:${settings.tagChartView}`}
-                onReset={() => setSessionTagSelection([])}
-              >
-                <TagRatioPanel
-                  mode="session"
-                  activities={sessionTagRatioActivities}
-                  tags={canonicalTagWheelTags}
-                  selectedTagIds={sessionTagSelection}
-                  onSelectionChange={setSessionTagSelection}
-                  metric={settings.tagRatioMetric}
-                  matchMode={settings.tagMatchMode}
-                  view={settings.tagChartView}
-                  onMetricChange={(tagRatioMetric) =>
-                    setSettings((current) => ({
-                      ...current,
-                      tagRatioMetric,
-                      ...(tagRatioMetric === "plan" ||
-                      tagRatioMetric === "actual"
-                        ? { dailyTagWheelMetric: tagRatioMetric }
-                        : {}),
-                    }))
-                  }
-                  onMatchModeChange={(tagMatchMode) =>
-                    setSettings((current) => ({ ...current, tagMatchMode }))
-                  }
-                  onViewChange={(tagChartView) =>
-                    setSettings((current) => ({ ...current, tagChartView }))
-                  }
-                  rpgLevels={sessionTagRpg.levels}
-                  historyError={sessionTagRpg.error}
-                  rpgMinutesPerLevel={settings.tagRpgMinutesPerLevel}
-                  onRpgMinutesPerLevelChange={(tagRpgMinutesPerLevel) =>
-                    setSettings((current) => ({
-                      ...current,
-                      tagRpgMinutesPerLevel,
-                    }))
-                  }
-                />
-              </TagSectionBoundary>
-              <h3 className="font-semibold text-sm">Activities</h3>
+            <div className="ts-active-activities space-y-2">
+              <h3 className="ts-activity-list-heading font-semibold text-sm">
+                Activities
+              </h3>
               <div className="space-y-1">
                 {settings.flowmodoroEnabled &&
                   sessionRewardContract?.status !== "active" &&
@@ -16471,7 +16700,7 @@ export default function App() {
                           setDraggingActivityId(null);
                           setDragOverActivityId(null);
                         }}
-                        className={`relative overflow-hidden flex items-center justify-between p-2 rounded-lg border transition-colors ${index === currentActivityIndex && !activity.isCompleted ? "bg-blue-50 border-blue-200" : "hover:bg-gray-50"}
+                        className={`ts-active-activity-row relative overflow-hidden flex items-center justify-between p-2 rounded-lg border transition-colors ${index === currentActivityIndex && !activity.isCompleted ? "bg-blue-50 border-blue-200" : "hover:bg-gray-50"}
                       ${activity.isCompleted ? "bg-slate-50 text-gray-500 cursor-not-allowed" : "cursor-pointer"} ${activity.priority ? "ring-1 ring-amber-300" : ""}
                       ${isVisuallyInactive ? "opacity-40 saturate-[.35]" : "opacity-100"}
                       ${draggingActivityId === activity.id ? "opacity-40" : ""}
@@ -16479,6 +16708,7 @@ export default function App() {
                       ${dragOverActivityId === activity.id && draggingActivityId ? "ring-2 ring-blue-300" : ""}`}
                         data-testid={`session-activity-${activity.id}`}
                         data-parent-activity-id={activity.parentActivityId}
+                        data-allocation-source="authoritative-session-state"
                         onClick={() =>
                           !activity.isCompleted && switchToActivity(index)
                         }
@@ -16728,12 +16958,52 @@ export default function App() {
                 <Icon name="plus" className="h-3 w-3 mr-2" />
                 Add Activity
               </Button>
+              <TagSectionBoundary
+                resetKey={`session-ratios:${settings.tagRatioMetric}:${settings.tagMatchMode}:${settings.tagChartView}`}
+                onReset={() => setSessionTagSelection([])}
+              >
+                <TagRatioPanel
+                  mode="session"
+                  activities={sessionTagRatioActivities}
+                  tags={canonicalTagWheelTags}
+                  selectedTagIds={sessionTagSelection}
+                  onSelectionChange={setSessionTagSelection}
+                  metric={settings.tagRatioMetric}
+                  matchMode={settings.tagMatchMode}
+                  view={settings.tagChartView}
+                  onMetricChange={(tagRatioMetric) =>
+                    setSettings((current) => ({
+                      ...current,
+                      tagRatioMetric,
+                      ...(tagRatioMetric === "plan" ||
+                      tagRatioMetric === "actual"
+                        ? { dailyTagWheelMetric: tagRatioMetric }
+                        : {}),
+                    }))
+                  }
+                  onMatchModeChange={(tagMatchMode) =>
+                    setSettings((current) => ({ ...current, tagMatchMode }))
+                  }
+                  onViewChange={(tagChartView) =>
+                    setSettings((current) => ({ ...current, tagChartView }))
+                  }
+                  rpgLevels={sessionTagRpg.levels}
+                  historyError={sessionTagRpg.error}
+                  rpgMinutesPerLevel={settings.tagRpgMinutesPerLevel}
+                  onRpgMinutesPerLevelChange={(tagRpgMinutesPerLevel) =>
+                    setSettings((current) => ({
+                      ...current,
+                      tagRpgMinutesPerLevel,
+                    }))
+                  }
+                />
+              </TagSectionBoundary>
             </div>
           </CardContent>
         </Card>
       </div>
     ) : (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
+      <WorkspaceFrame className="max-w-6xl">
         {sessionReportOpen && lastSessionReport && (
           <SessionReportModal
             report={lastSessionReport}
@@ -16755,13 +17025,15 @@ export default function App() {
             readOnly={!controller.isController}
           />
         )}
-        <Card className="overflow-hidden">
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between space-y-2 sm:space-y-0">
+        <Card
+          className={`ts-app-shell overflow-hidden ${showSettings ? "ts-app-shell-settings" : ""}`}
+        >
+          <CardHeader className="ts-shell-header">
+            <div className="flex flex-col items-start gap-3 xl:flex-row xl:items-center xl:justify-between">
               <CardTitle className="text-2xl sm:text-3xl font-bold">
                 TimeSlice
               </CardTitle>
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="ts-utility-row flex w-full flex-wrap items-center gap-2 xl:w-auto">
                 <Button
                   variant="outline"
                   size="sm"
@@ -16799,6 +17071,7 @@ export default function App() {
                       foregroundBackgroundMs: 0,
                     })
                   }
+                  disabled={focusRestBusy}
                   className="flex-1 sm:flex-none h-9 text-sm"
                 >
                   Choose next
@@ -16809,6 +17082,7 @@ export default function App() {
                   onClick={openQuickAction}
                   className="flex-1 border-amber-300 text-amber-800 sm:flex-none h-9 text-sm hover:bg-amber-50"
                   aria-label="Start a Quick Action"
+                  disabled={focusRestBusy}
                 >
                   ⚡ Quick action
                 </Button>
@@ -16817,10 +17091,7 @@ export default function App() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    console.log("showSettings before toggle:", showSettings);
-                    setShowSettings(!showSettings);
-                  }}
+                  onClick={() => setShowSettings((previous) => !previous)}
                   className="flex-1 sm:flex-none h-9 text-sm"
                 >
                   <Icon name="settings" className="h-4 w-4 mr-2" />
@@ -16829,13 +17100,17 @@ export default function App() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-6 p-4 sm:p-6">
+          <CardContent className={`ts-shell-content space-y-6 p-3 sm:p-5 lg:p-6 ${currentMode === "session" && !showSettings ? "ts-session-plan" : ""}`}>
             {showSettings && (
-              <Card className="bg-gray-50">
+              <Card className="ts-settings-workspace bg-gray-50">
                 <CardHeader>
                   <CardTitle className="text-lg">Timer Settings</CardTitle>
+                  <SettingsJumpLinks />
                 </CardHeader>
-                <CardContent className="space-y-3">
+                <CardContent className="ts-settings-content space-y-3">
+                  {focusRestBusy && <p role="note" className="text-sm text-slate-600">Finish or reset Focus &amp; Rest before editing shared settings.</p>}
+                  <fieldset disabled={focusRestBusy} className="contents">
+                  <WorkspaceBackupControls active={focusRestBusy || isTimerActive || freeFlowActive || singleActivityState.isActive || flowmodoroState.isOnBreak || dailyActivities.some(activity => activity.isActive)} />
                   <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
                     <Label htmlFor="vault-prediction-mode">
                       Time Vault and Predicted End
@@ -18574,13 +18849,14 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                  </fieldset>
                 </CardContent>
               </Card>
             )}
 
-            <div className="space-y-4">
+            <div className={showSettings ? "hidden" : currentMode === "session" ? "ts-session-navigation space-y-4" : "space-y-4"}>
               {/* Mode Selector */}
-              <div className="rounded-xl border border-slate-200/80 bg-white/80 p-2 shadow-sm backdrop-blur-sm">
+              <div className="ts-mode-nav rounded-xl border border-slate-200/80 bg-white/80 p-2 shadow-sm backdrop-blur-sm">
                 <div
                   role="tablist"
                   aria-label="TimeSlice mode"
@@ -18591,7 +18867,7 @@ export default function App() {
                     variant={currentMode === "session" ? "default" : "outline"}
                     className={`h-8 sm:h-9 text-xs sm:text-sm px-2 sm:px-3 ${currentMode === "session" ? "bg-blue-600 hover:bg-blue-700 text-white" : ""}`}
                     onClick={() => setCurrentMode("session")}
-                    disabled={freeFlowActive}
+                    disabled={freeFlowActive || focusRestBusy}
                     role="tab"
                     aria-selected={currentMode === "session"}
                   >
@@ -18602,7 +18878,7 @@ export default function App() {
                     variant={currentMode === "daily" ? "default" : "outline"}
                     className={`h-8 sm:h-9 text-xs sm:text-sm px-2 sm:px-3 ${currentMode === "daily" ? "bg-blue-600 hover:bg-blue-700 text-white" : ""}`}
                     onClick={() => setCurrentMode("daily")}
-                    disabled={freeFlowActive}
+                    disabled={freeFlowActive || focusRestBusy}
                     role="tab"
                     aria-selected={currentMode === "daily"}
                   >
@@ -18612,6 +18888,7 @@ export default function App() {
                     size="sm"
                     variant={currentMode === "single" ? "default" : "outline"}
                     className={`h-8 sm:h-9 text-xs sm:text-sm px-2 sm:px-3 ${currentMode === "single" ? "bg-blue-600 hover:bg-blue-700 text-white" : ""}`}
+                    disabled={focusRestBusy}
                     onClick={() => setCurrentMode("single")}
                     role="tab"
                     aria-selected={currentMode === "single"}
@@ -18625,7 +18902,7 @@ export default function App() {
                     }
                     className={`h-8 sm:h-9 text-xs sm:text-sm px-2 sm:px-3 ${currentMode === "flowmodoro" ? "bg-purple-600 hover:bg-purple-700 text-white" : "border-purple-400 text-purple-600 hover:bg-purple-50"}`}
                     onClick={() => setCurrentMode("flowmodoro")}
-                    disabled={freeFlowActive}
+                    disabled={freeFlowActive || focusRestBusy}
                     title="Standalone Flowmodoro timer - use your earned break time"
                     role="tab"
                     aria-label="Flowmodoro"
@@ -18634,45 +18911,50 @@ export default function App() {
                     <span className="hidden sm:inline">🌟 Flowmodoro</span>
                     <span className="sm:hidden">🌟 Flow</span>
                   </Button>
+                  <Button
+                    size="sm" variant={currentMode === "focus-rest" ? "default" : "outline"}
+                    className="col-span-2 min-h-11 sm:min-h-9"
+                    onClick={() => setCurrentMode("focus-rest")}
+                    disabled={freeFlowActive}
+                    role="tab" aria-selected={currentMode === "focus-rest"}
+                  >Focus &amp; Rest</Button>
                 </div>
               </div>
 
-              {currentMode === "session" ? (
-                // Session Mode Content
-                <>
-                  <h2 className="text-lg sm:text-xl font-semibold">
-                    Session Duration
-                  </h2>
-                  <div className="flex items-center gap-2 mb-2">
-                    <Button
-                      size="sm"
-                      variant={
-                        durationType === "duration" ? "default" : "outline"
-                      }
-                      onClick={() => {
-                        if (!isTimerActive) setSessionPlanFrozen(false);
-                        setDurationType("duration");
-                      }}
-                      className="h-9 text-sm flex-1 sm:flex-none"
-                    >
-                      Set Duration
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={
-                        durationType === "endTime" ? "default" : "outline"
-                      }
-                      onClick={() => {
-                        if (!isTimerActive) setSessionPlanFrozen(false);
-                        setDurationType("endTime");
-                      }}
-                      className="h-9 text-sm flex-1 sm:flex-none"
-                    >
-                      Set End Time
-                    </Button>
+              {currentMode === "session" && !isTimerActive && (
+                <SummaryStrip className="ts-session-summary">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Total session
+                    </div>
+                    <div className="text-lg font-bold text-slate-950">
+                      {formatMinutesHM(totalSessionMinutes)}
+                    </div>
                   </div>
-                </>
-              ) : currentMode === "daily" ? (
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Validity
+                    </div>
+                    <div
+                      className={`text-lg font-bold ${sessionIsReady ? "text-emerald-700" : "text-amber-700"}`}
+                    >
+                      {sessionIsReady ? "Ready" : "Needs attention"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Blockers
+                    </div>
+                    <div className="text-sm font-semibold text-slate-700">
+                      {sessionIsReady
+                        ? "None"
+                        : sessionValidationBlockers[0]}
+                    </div>
+                  </div>
+                </SummaryStrip>
+              )}
+
+              {currentMode === "session" ? null : currentMode === "daily" ? (
                 settings.dailyPlannerVersion === "tasks-v1" ? (
                   <DailyPlanner
                     onStart={startPlannedOccurrence}
@@ -18692,7 +18974,7 @@ export default function App() {
                   />
                 ) : (
                   // Legacy Daily Mode Content
-                  <>
+                  <div className="ts-daily-workspace space-y-4">
                     <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
@@ -18719,12 +19001,13 @@ export default function App() {
                         </Button>
                       </div>
                     </div>
+                    <div className="ts-daily-now space-y-3">
                     <h2 className="text-lg sm:text-xl font-semibold">
                       Daily Progress
                     </h2>
 
                     {/* Current Time Display */}
-                    <div className="text-center p-3 bg-blue-50 rounded-lg">
+                    <div className="ts-daily-current-time text-center rounded-lg bg-blue-50 p-3">
                       <div className="text-lg font-semibold text-blue-800">
                         Current Time:{" "}
                         {currentTime.toLocaleTimeString([], {
@@ -18765,168 +19048,10 @@ export default function App() {
                       />
                     )}
 
-                    {/* Readable fixed-geometry Daily visualization */}
-                    {(() => {
-                      const progressScope =
-                        timelineViewMode === "full" ? "full" : "tasks";
-                      const visibleActivities = dailyActivities.filter(
-                        (activity) => {
-                          if (
-                            settings.dailyHideCompleted &&
-                            activity.status === "completed"
-                          )
-                            return false;
-                          if (
-                            progressScope === "tasks" &&
-                            settings.enableTimeWindowFiltering
-                          ) {
-                            const template = getTemplateById(
-                              activity.templateId,
-                            );
-                            return isWithinWindow(
-                              activity.startTime ?? template?.startTime,
-                              activity.endTime ?? template?.endTime,
-                            );
-                          }
-                          return true;
-                        },
-                      );
-                      const remainingDayMinutes = Math.max(
-                        0,
-                        24 * 60 -
-                          (currentTime.getHours() * 60 +
-                            currentTime.getMinutes()) +
-                          30,
-                      );
-                      const model = buildDailyVisualModel({
-                        activities: visibleActivities.map((activity) => ({
-                          id: activity.id,
-                          name: activity.name,
-                          color: activity.color,
-                          plannedSeconds:
-                            Math.max(0, Number(activity.duration) || 0) * 60,
-                          actualSeconds: getRealTimeSpentInSeconds(activity),
-                          status: activity.status,
-                        })),
-                        scope: progressScope,
-                        capacitySeconds: remainingDayMinutes * 60,
-                        colorIntensity:
-                          settings.colorIntensity === "vivid"
-                            ? "vivid"
-                            : "standard",
-                      });
-                      const remainingMinutes = getRemainingPlannedMinutes();
-                      const activitiesEndTime = new Date(
-                        currentTime.getTime() + remainingMinutes * 60000,
-                      );
-                      const endOfDay = new Date(currentTime);
-                      endOfDay.setHours(0, 30, 0, 0);
-                      if (endOfDay <= currentTime)
-                        endOfDay.setDate(endOfDay.getDate() + 1);
-                      const utilizationRate = remainingDayMinutes
-                        ? Math.round(
-                            (dailyActivities.reduce(
-                              (sum, activity) =>
-                                sum + Math.max(0, activity.duration || 0),
-                              0,
-                            ) /
-                              remainingDayMinutes) *
-                              100,
-                          )
-                        : 0;
-                      return (
-                        <div className="space-y-3">
-                          <DailyProgressDisplay
-                            model={model}
-                            view={
-                              settings.dailyProgressView === "circular"
-                                ? "circular"
-                                : "linear"
-                            }
-                            scope={progressScope}
-                            animate={Boolean(settings.dailyTimelineAnimation)}
-                            hideCompleted={Boolean(settings.dailyHideCompleted)}
-                            onViewChange={(dailyProgressView) =>
-                              setSettings((previous) => ({
-                                ...previous,
-                                dailyProgressView,
-                              }))
-                            }
-                            onScopeChange={(scope) =>
-                              setTimelineViewMode(
-                                scope === "full" ? "full" : "scheduled",
-                              )
-                            }
-                            onHideCompletedChange={(dailyHideCompleted) =>
-                              setSettings((previous) => ({
-                                ...previous,
-                                dailyHideCompleted,
-                              }))
-                            }
-                          />
-                          <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm">
-                            <div className="rounded-lg bg-blue-50 px-3 py-2 font-semibold text-blue-700">
-                              Current:{" "}
-                              {currentTime.toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                hour12: false,
-                              })}
-                            </div>
-                            <div className="rounded-lg bg-slate-50 px-3 py-2 text-right font-semibold text-slate-700">
-                              {progressScope === "tasks"
-                                ? "Predicted End: "
-                                : "Activities End: "}
-                              {activitiesEndTime.toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                hour12: false,
-                              })}
-                              {progressScope === "full" && (
-                                <span className="block text-[11px] font-medium text-slate-500">
-                                  Day End:{" "}
-                                  {endOfDay.toLocaleTimeString([], {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                    hour12: false,
-                                  })}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-slate-600">
-                            <span>
-                              {activeDailyActivity
-                                ? (() => {
-                                    const activeActivity = dailyActivities.find(
-                                      (activity) =>
-                                        activity.id === activeDailyActivity,
-                                    );
-                                    const timelineData =
-                                      getActiveActivityTimelinePosition();
-                                    return `▶ ${activeActivity?.name || "Activity"} · ${timelineData.timeRemaining}m left · ${Math.round(timelineData.consumed)}% done`;
-                                  })()
-                                : '▶ Click "Start" to begin Daily tracking'}
-                            </span>
-                            <span className="font-medium">
-                              Day utilization: {utilizationRate}%
-                            </span>
-                            {settings.flowmodoroEnabled && (
-                              <span className="font-medium text-purple-700">
-                                Rest:{" "}
-                                {Math.floor(
-                                  flowmodoroState.availableRestTime / 60,
-                                )}
-                                m {flowmodoroState.availableRestTime % 60}s
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })()}
 
                     {/* Activity Controls - Session Mode Style */}
-                    <div className="space-y-4">
+                    </div>
+                    <div className="ts-daily-activities space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <h3 className="text-md font-semibold">
                           Today's Activities
@@ -18950,54 +19075,53 @@ export default function App() {
                       </div>
 
                       {/* Tag selections drive charts only; they never hide Daily rows. */}
-                      <TagSectionBoundary
-                        resetKey={`daily-ratios:${settings.tagRatioMetric}:${settings.tagMatchMode}:${settings.tagChartView}`}
-                        onReset={() => setDailyTagSelection([])}
-                      >
-                        <TagRatioPanel
-                          mode="daily"
-                          activities={dailyTagRatioActivities}
-                          tags={canonicalTagWheelTags}
-                          selectedTagIds={dailyTagSelection}
-                          onSelectionChange={setDailyTagSelection}
-                          metric={settings.tagRatioMetric}
-                          matchMode={settings.tagMatchMode}
-                          view={settings.tagChartView}
-                          onMetricChange={(tagRatioMetric) =>
-                            setSettings((current) => ({
-                              ...current,
-                              tagRatioMetric,
-                              ...(tagRatioMetric === "plan" ||
-                              tagRatioMetric === "actual"
-                                ? { dailyTagWheelMetric: tagRatioMetric }
-                                : {}),
-                            }))
-                          }
-                          onMatchModeChange={(tagMatchMode) =>
-                            setSettings((current) => ({
-                              ...current,
-                              tagMatchMode,
-                            }))
-                          }
-                          onViewChange={(tagChartView) =>
-                            setSettings((current) => ({
-                              ...current,
-                              tagChartView,
-                            }))
-                          }
-                          rpgLevels={dailyTagRpg.levels}
-                          historyError={dailyTagRpg.error}
-                          rpgMinutesPerLevel={settings.tagRpgMinutesPerLevel}
-                          onRpgMinutesPerLevelChange={(tagRpgMinutesPerLevel) =>
-                            setSettings((current) => ({
-                              ...current,
-                              tagRpgMinutesPerLevel,
-                            }))
-                          }
-                        />
-                      </TagSectionBoundary>
                       {/* Dynamic Activity Cards */}
                       <div className="space-y-2">
+                        {/* Quick Add New Activity Card */}
+                        <div className="border-2 border-dashed border-gray-300 rounded-lg bg-gray-50 p-3 hover:bg-gray-100 cursor-pointer transition-colors">
+                          <div className="flex items-center gap-3 mb-2">
+                            <button
+                              onClick={() =>
+                                setAddActivityModalState({ isOpen: true })
+                              }
+                              className="w-6 h-6 rounded-full border-2 border-dashed border-gray-400 flex items-center justify-center hover:border-blue-500 hover:bg-blue-50 transition-colors"
+                              title="Add Activity"
+                            >
+                              <Icon
+                                name="plus"
+                                className="h-3 w-3 text-gray-500 hover:text-blue-500"
+                              />
+                            </button>
+                            <input
+                              type="text"
+                              placeholder="Quick add activity (press Enter)"
+                              className="font-medium bg-transparent border-none outline-none flex-1 text-gray-700 placeholder-gray-500"
+                              onKeyPress={(e) => {
+                                const target = e.target as HTMLInputElement;
+                                if (e.key === "Enter" && target.value.trim()) {
+                                  quickAddDailyActivity(target.value);
+                                  target.value = "";
+                                }
+                              }}
+                            />
+                            <button
+                              onClick={openDailyActivityAdd}
+                              className="text-blue-500 hover:text-blue-700 transition-colors text-sm"
+                            >
+                              Advanced
+                            </button>
+                            <Badge
+                              variant="outline"
+                              className="text-xs text-gray-500"
+                            >
+                              Smart-schedule
+                            </Badge>
+                          </div>
+                          <div className="text-sm text-gray-500">
+                            Type activity name and press Enter to
+                            smart-schedule, or click Advanced for detailed setup
+                          </div>
+                        </div>
                         {(() => {
                           const base = dailyActivities;
                           const visible = settings.dailyHideCompleted
@@ -19061,6 +19185,7 @@ export default function App() {
                           return (
                             <div
                               key={activity.id}
+                              data-testid={`daily-activity-${activity.id}`}
                               className={`relative overflow-hidden border rounded-lg p-3 transition-all duration-200 ${
                                 activity.status === "completed"
                                   ? "border-slate-200 cursor-pointer"
@@ -19201,7 +19326,7 @@ export default function App() {
                                         backgroundColor: activity.color,
                                       }}
                                     ></div>
-                                    <span className="font-medium text-sm truncate flex-1">
+                                    <span data-testid={`daily-activity-name-${activity.id}`} className="font-medium text-sm truncate flex-1">
                                       {activity.name}
                                     </span>
                                     {activity.sharedId && (
@@ -19590,56 +19715,218 @@ export default function App() {
                           );
                         })}
 
-                        {/* Quick Add New Activity Card */}
-                        <div className="border-2 border-dashed border-gray-300 rounded-lg bg-gray-50 p-3 hover:bg-gray-100 cursor-pointer transition-colors">
-                          <div className="flex items-center gap-3 mb-2">
-                            <button
-                              onClick={() =>
-                                setAddActivityModalState({ isOpen: true })
-                              }
-                              className="w-6 h-6 rounded-full border-2 border-dashed border-gray-400 flex items-center justify-center hover:border-blue-500 hover:bg-blue-50 transition-colors"
-                              title="Add Activity"
-                            >
-                              <Icon
-                                name="plus"
-                                className="h-3 w-3 text-gray-500 hover:text-blue-500"
-                              />
-                            </button>
-                            <input
-                              type="text"
-                              placeholder="Quick add activity (press Enter)"
-                              className="font-medium bg-transparent border-none outline-none flex-1 text-gray-700 placeholder-gray-500"
-                              onKeyPress={(e) => {
-                                const target = e.target as HTMLInputElement;
-                                if (e.key === "Enter" && target.value.trim()) {
-                                  quickAddDailyActivity(target.value);
-                                  target.value = "";
-                                }
-                              }}
-                            />
-                            <button
-                              onClick={openDailyActivityAdd}
-                              className="text-blue-500 hover:text-blue-700 transition-colors text-sm"
-                            >
-                              Advanced
-                            </button>
-                            <Badge
-                              variant="outline"
-                              className="text-xs text-gray-500"
-                            >
-                              Smart-schedule
-                            </Badge>
-                          </div>
-                          <div className="text-sm text-gray-500">
-                            Type activity name and press Enter to
-                            smart-schedule, or click Advanced for detailed setup
-                          </div>
-                        </div>
                       </div>
+                      <TagSectionBoundary
+                        resetKey={`daily-ratios:${settings.tagRatioMetric}:${settings.tagMatchMode}:${settings.tagChartView}`}
+                        onReset={() => setDailyTagSelection([])}
+                      >
+                        <TagRatioPanel
+                          mode="daily"
+                          activities={dailyTagRatioActivities}
+                          tags={canonicalTagWheelTags}
+                          selectedTagIds={dailyTagSelection}
+                          onSelectionChange={setDailyTagSelection}
+                          metric={settings.tagRatioMetric}
+                          matchMode={settings.tagMatchMode}
+                          view={settings.tagChartView}
+                          onMetricChange={(tagRatioMetric) =>
+                            setSettings((current) => ({
+                              ...current,
+                              tagRatioMetric,
+                              ...(tagRatioMetric === "plan" ||
+                              tagRatioMetric === "actual"
+                                ? { dailyTagWheelMetric: tagRatioMetric }
+                                : {}),
+                            }))
+                          }
+                          onMatchModeChange={(tagMatchMode) =>
+                            setSettings((current) => ({
+                              ...current,
+                              tagMatchMode,
+                            }))
+                          }
+                          onViewChange={(tagChartView) =>
+                            setSettings((current) => ({
+                              ...current,
+                              tagChartView,
+                            }))
+                          }
+                          rpgLevels={dailyTagRpg.levels}
+                          historyError={dailyTagRpg.error}
+                          rpgMinutesPerLevel={settings.tagRpgMinutesPerLevel}
+                          onRpgMinutesPerLevelChange={(tagRpgMinutesPerLevel) =>
+                            setSettings((current) => ({
+                              ...current,
+                              tagRpgMinutesPerLevel,
+                            }))
+                          }
+                        />
+                      </TagSectionBoundary>
                     </div>
 
+                    <div className="ts-daily-visual-details">
+                    {/* Readable fixed-geometry Daily visualization */}
+                    {(() => {
+                      const progressScope =
+                        timelineViewMode === "full" ? "full" : "tasks";
+                      const visibleActivities = dailyActivities.filter(
+                        (activity) => {
+                          if (
+                            settings.dailyHideCompleted &&
+                            activity.status === "completed"
+                          )
+                            return false;
+                          if (
+                            progressScope === "tasks" &&
+                            settings.enableTimeWindowFiltering
+                          ) {
+                            const template = getTemplateById(
+                              activity.templateId,
+                            );
+                            return isWithinWindow(
+                              activity.startTime ?? template?.startTime,
+                              activity.endTime ?? template?.endTime,
+                            );
+                          }
+                          return true;
+                        },
+                      );
+                      const remainingDayMinutes = Math.max(
+                        0,
+                        24 * 60 -
+                          (currentTime.getHours() * 60 +
+                            currentTime.getMinutes()) +
+                          30,
+                      );
+                      const model = buildDailyVisualModel({
+                        activities: visibleActivities.map((activity) => ({
+                          id: activity.id,
+                          name: activity.name,
+                          color: activity.color,
+                          plannedSeconds:
+                            Math.max(0, Number(activity.duration) || 0) * 60,
+                          actualSeconds: getRealTimeSpentInSeconds(activity),
+                          status: activity.status,
+                        })),
+                        scope: progressScope,
+                        capacitySeconds: remainingDayMinutes * 60,
+                        colorIntensity:
+                          settings.colorIntensity === "vivid"
+                            ? "vivid"
+                            : "standard",
+                      });
+                      const remainingMinutes = getRemainingPlannedMinutes();
+                      const activitiesEndTime = new Date(
+                        currentTime.getTime() + remainingMinutes * 60000,
+                      );
+                      const endOfDay = new Date(currentTime);
+                      endOfDay.setHours(0, 30, 0, 0);
+                      if (endOfDay <= currentTime)
+                        endOfDay.setDate(endOfDay.getDate() + 1);
+                      const utilizationRate = remainingDayMinutes
+                        ? Math.round(
+                            (dailyActivities.reduce(
+                              (sum, activity) =>
+                                sum + Math.max(0, activity.duration || 0),
+                              0,
+                            ) /
+                              remainingDayMinutes) *
+                              100,
+                          )
+                        : 0;
+                      return (
+                        <div className="space-y-3">
+                          <DailyProgressDisplay
+                            model={model}
+                            view={
+                              settings.dailyProgressView === "circular"
+                                ? "circular"
+                                : "linear"
+                            }
+                            scope={progressScope}
+                            animate={Boolean(settings.dailyTimelineAnimation)}
+                            hideCompleted={Boolean(settings.dailyHideCompleted)}
+                            onViewChange={(dailyProgressView) =>
+                              setSettings((previous) => ({
+                                ...previous,
+                                dailyProgressView,
+                              }))
+                            }
+                            onScopeChange={(scope) =>
+                              setTimelineViewMode(
+                                scope === "full" ? "full" : "scheduled",
+                              )
+                            }
+                            onHideCompletedChange={(dailyHideCompleted) =>
+                              setSettings((previous) => ({
+                                ...previous,
+                                dailyHideCompleted,
+                              }))
+                            }
+                          />
+                          <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm">
+                            <div className="rounded-lg bg-blue-50 px-3 py-2 font-semibold text-blue-700">
+                              Current:{" "}
+                              {currentTime.toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                hour12: false,
+                              })}
+                            </div>
+                            <div className="rounded-lg bg-slate-50 px-3 py-2 text-right font-semibold text-slate-700">
+                              {progressScope === "tasks"
+                                ? "Predicted End: "
+                                : "Activities End: "}
+                              {activitiesEndTime.toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                hour12: false,
+                              })}
+                              {progressScope === "full" && (
+                                <span className="block text-[11px] font-medium text-slate-500">
+                                  Day End:{" "}
+                                  {endOfDay.toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                    hour12: false,
+                                  })}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-slate-600">
+                            <span>
+                              {activeDailyActivity
+                                ? (() => {
+                                    const activeActivity = dailyActivities.find(
+                                      (activity) =>
+                                        activity.id === activeDailyActivity,
+                                    );
+                                    const timelineData =
+                                      getActiveActivityTimelinePosition();
+                                    return `▶ ${activeActivity?.name || "Activity"} · ${timelineData.timeRemaining}m left · ${Math.round(timelineData.consumed)}% done`;
+                                  })()
+                                : '▶ Click "Start" to begin Daily tracking'}
+                            </span>
+                            <span className="font-medium">
+                              Day utilization: {utilizationRate}%
+                            </span>
+                            {settings.flowmodoroEnabled && (
+                              <span className="font-medium text-purple-700">
+                                Rest:{" "}
+                                {Math.floor(
+                                  flowmodoroState.availableRestTime / 60,
+                                )}
+                                m {flowmodoroState.availableRestTime % 60}s
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    </div>
                     {/* Today's Summary */}
-                    <div className="bg-blue-50 rounded-lg p-4">
+                    <div className="ts-daily-analytics rounded-lg bg-blue-50 p-4">
                       <h4 className="font-medium text-blue-800 mb-3">
                         Today's Analytics
                       </h4>
@@ -19739,7 +20026,7 @@ export default function App() {
                         </div>
                       </div>
                     </div>
-                  </>
+                  </div>
                 )
               ) : currentMode === "single" ? (
                 <FreeFlowMode
@@ -19775,6 +20062,14 @@ export default function App() {
                   onActionFinished={applyQuickActionFunding}
                   onActiveChange={setFreeFlowActive}
                 />
+              ) : currentMode === "focus-rest" ? (
+                <FocusRestMode
+                  run={focusRestRun} flow={flowmodoroState} settings={settings}
+                  onAction={handleFocusRestAction}
+                  onSettingsChange={patch => setSettings(previous => ({ ...previous, ...patch }))}
+                  readOnly={!controller.isController}
+                  blocked={isTimerActive || freeFlowActive || singleActivityState.isActive || (flowmodoroState.isOnBreak && flowmodoroState.activeBreakOwner !== "focus-rest") || dailyActivities.some(a => a.isActive)}
+                />
               ) : currentMode === "flowmodoro" ? (
                 // Standalone Flowmodoro Mode Content
                 <FlowmodoroMode
@@ -19793,7 +20088,7 @@ export default function App() {
             {currentMode === "session" && (
               <>
                 <div
-                  className="rounded-lg border border-violet-200 bg-violet-50 p-3"
+                  className="ts-session-rest rounded-lg border border-violet-200 bg-violet-50 p-3"
                   data-testid="banked-rest-activity"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -19917,7 +20212,30 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="space-y-4">
+                <div className="ts-duration-fields space-y-4">
+                  <div className="ts-duration-mode">
+                    <h2 className="text-lg sm:text-xl font-semibold">Session Duration</h2>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Button
+                        size="sm"
+                        variant={durationType === "duration" ? "default" : "outline"}
+                        onClick={() => {
+                          if (!isTimerActive) setSessionPlanFrozen(false);
+                          setDurationType("duration");
+                        }}
+                        className="h-9 text-sm flex-1 sm:flex-none"
+                      >Set Duration</Button>
+                      <Button
+                        size="sm"
+                        variant={durationType === "endTime" ? "default" : "outline"}
+                        onClick={() => {
+                          if (!isTimerActive) setSessionPlanFrozen(false);
+                          setDurationType("endTime");
+                        }}
+                        className="h-9 text-sm flex-1 sm:flex-none"
+                      >Set End Time</Button>
+                    </div>
+                  </div>
                   {durationType === "duration" ? (
                     <div className="grid grid-cols-2 gap-4 sm:flex sm:flex-wrap sm:items-center sm:gap-6">
                       <div className="flex items-center space-x-2">
@@ -20004,7 +20322,541 @@ export default function App() {
                     </span>{" "}
                     ({totalSessionMinutes} min)
                   </div>
-                  <div className="rounded-xl border border-violet-200 bg-violet-50 p-3">
+                </div>
+                <div className="ts-plan-editor space-y-4">
+
+                <div className="ts-session-activities space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h2 className="text-lg sm:text-xl font-semibold">
+                      Activities
+                    </h2>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleDistributeEqually}
+                        className="h-8 text-xs"
+                      >
+                        Distribute
+                      </Button>
+                      <Badge
+                        variant={
+                          Math.abs(totalPercentage - 100) < 0.1
+                            ? "default"
+                            : "destructive"
+                        }
+                        className="text-xs"
+                      >
+                        Total: {Math.round(totalPercentage)}%
+                      </Badge>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setCurrentPage("spider")}
+                        className="h-8 text-xs"
+                      >
+                        Spider
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-3">
+                    {activities
+                      .filter((activity) => !activity.isRewardRest)
+                      .map((activity) => (
+                        <div
+                          key={activity.id}
+                          className={`ts-session-activity-row border rounded-lg bg-white p-3 ${activity.parentActivityId ? "ml-5 border-l-4" : ""}`}
+                          data-testid={`session-activity-${activity.id}`}
+                          data-parent-activity-id={activity.parentActivityId}
+                          data-allocation-source="authoritative-session-state"
+                        >
+                          {/* First Row: Color + Name + Lock + Delete */}
+                          <div className="ts-activity-identity flex items-center gap-3 mb-3">
+                            <button
+                              className="w-8 h-8 rounded-full border-2 border-gray-300 hover:scale-110 transition-transform flex-shrink-0"
+                              aria-label={`Change ${activity.name} color`}
+                              title={`Change ${activity.name} color`}
+                              style={{ backgroundColor: activity.color }}
+                              onClick={() => {
+                                // Simple random color change - no complex picker
+                                const colorPalette = [
+                                  "hsl(220, 70%, 50%)", // blue
+                                  "hsl(120, 60%, 50%)", // green
+                                  "hsl(280, 60%, 50%)", // purple
+                                  "hsl(0, 70%, 50%)", // red
+                                  "hsl(60, 80%, 50%)", // yellow
+                                  "hsl(320, 60%, 50%)", // pink
+                                  "hsl(250, 70%, 50%)", // indigo
+                                ];
+                                const newColor =
+                                  colorPalette[
+                                    Math.floor(
+                                      Math.random() * colorPalette.length,
+                                    )
+                                  ];
+                                updateActivityColor(activity.id, newColor);
+                              }}
+                            />
+
+                            <Input
+                              value={activity.name}
+                              onChange={(e) =>
+                                updateActivityName(activity.id, e.target.value)
+                              }
+                              onBlur={(e) => {
+                                // If name is empty on blur, set default
+                                if (!e.target.value.trim()) {
+                                  updateActivityName(
+                                    activity.id,
+                                    "New Activity",
+                                  );
+                                }
+                              }}
+                              className="flex-1 h-9 text-sm"
+                              placeholder="Activity name"
+                            />
+
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => toggleLockActivity(activity.id)}
+                              aria-label={`${activity.isLocked ? "Unlock" : "Lock"} ${activity.name}`}
+                              className="h-9 w-9 p-0 flex-shrink-0"
+                            >
+                              <Icon
+                                name={activity.isLocked ? "lock" : "unlock"}
+                                className={`h-4 w-4 ${activity.isLocked ? "text-red-500" : ""}`}
+                              />
+                            </Button>
+
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => removeActivity(activity.id)}
+                              aria-label={`Delete ${activity.name}`}
+                              disabled={activities.length === 1}
+                              className="h-9 w-9 p-0 flex-shrink-0"
+                            >
+                              <Icon name="trash2" className="h-4 w-4" />
+                            </Button>
+                          </div>
+
+                          {/* Second Row: Percentage + Minutes */}
+                          <div className="ts-activity-allocation flex items-center justify-center gap-6">
+                            <div className="flex items-center gap-2">
+                              <Input
+                                aria-label={`${activity.name} percentage`}
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="1"
+                                value={Math.round(activity.percentage)}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  // Allow empty string during editing
+                                  if (value === "") {
+                                    updateAndScalePercentages(activity.id, 0);
+                                  } else {
+                                    updateAndScalePercentages(
+                                      activity.id,
+                                      Number.parseFloat(value) || 0,
+                                    );
+                                  }
+                                }}
+                                onBlur={(e) => {
+                                  // Ensure valid value on blur
+                                  const value =
+                                    Number.parseFloat(e.target.value) || 0;
+                                  updateAndScalePercentages(
+                                    activity.id,
+                                    Math.max(0, Math.min(100, value)),
+                                  );
+                                }}
+                                className="w-20 h-9 text-sm text-center"
+                                disabled={
+                                  activity.isLocked ||
+                                  activity.countUp ||
+                                  Boolean(activity.parentActivityId)
+                                }
+                              />
+                              <span className="text-sm text-gray-600 font-medium">
+                                %
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <Input
+                                aria-label={`${activity.name} minutes`}
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={
+                                  (activity as any).durationDraft !== undefined
+                                    ? (activity as any).durationDraft
+                                    : activity.duration
+                                }
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  if (val === "") {
+                                    setActivities((prev) =>
+                                      prev.map((a) =>
+                                        a.id === activity.id
+                                          ? { ...a, durationDraft: "" }
+                                          : a,
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  const num = Number.parseInt(val);
+                                  if (Number.isNaN(num) || num < 0) return;
+                                  // Store draft for user editing
+                                  setActivities((prev) =>
+                                    prev.map((a) =>
+                                      a.id === activity.id
+                                        ? { ...a, durationDraft: num }
+                                        : a,
+                                    ),
+                                  );
+                                  // Instant rebalance (pre-session only). Use draft minutes.
+                                  rebalanceAfterManualMinutes(activity.id, num);
+                                }}
+                                onBlur={(e) => {
+                                  const draft = (activity as any).durationDraft;
+                                  if (draft === "" || draft === undefined) {
+                                    // nothing to commit
+                                    setActivities((prev) =>
+                                      prev.map((a) => {
+                                        if (a.id === activity.id) {
+                                          const { durationDraft, ...rest } =
+                                            a as any;
+                                          return rest;
+                                        }
+                                        return a;
+                                      }),
+                                    );
+                                    return;
+                                  }
+                                  const totalMins =
+                                    calculateTotalSessionMinutes();
+                                  const newDur = Math.max(
+                                    0,
+                                    Math.min(draft, totalMins || draft),
+                                  );
+                                  rebalanceAfterManualMinutes(
+                                    activity.id,
+                                    newDur,
+                                  );
+                                  setActivities((prev) =>
+                                    prev.map((a) =>
+                                      a.id === activity.id
+                                        ? (() => {
+                                            const { durationDraft, ...rest } =
+                                              a as any;
+                                            return rest;
+                                          })()
+                                        : a,
+                                    ),
+                                  );
+                                }}
+                                className="w-20 h-9 text-sm text-center"
+                                disabled={
+                                  activity.isLocked ||
+                                  activity.countUp ||
+                                  Boolean(activity.parentActivityId)
+                                }
+                              />
+                              <span className="text-sm text-gray-600 font-medium">
+                                min
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="ts-activity-tags mt-3 flex justify-start">
+                            <ActivityTagButton
+                              activityName={activity.name}
+                              assignedTags={activity.tags}
+                              tags={canonicalTags}
+                              onClick={() =>
+                                setTagPickerTarget({
+                                  mode: "session",
+                                  activityId: activity.id,
+                                })
+                              }
+                            />
+                          </div>
+
+                          {/* Third Row: Count Up Timer Checkbox */}
+                          {!activity.parentActivityId && (
+                            <div className="ts-activity-countup flex items-center justify-center gap-2 mt-3">
+                              <input
+                                type="checkbox"
+                                id={`countup-${activity.id}`}
+                                className="w-4 h-4"
+                                checked={activity.countUp || false}
+                                onChange={() =>
+                                  toggleCountUpActivity(activity.id)
+                                }
+                              />
+                              <label
+                                htmlFor={`countup-${activity.id}`}
+                                className="text-sm text-gray-600 font-medium"
+                              >
+                                Count up
+                              </label>
+                              {activity.countUp && (
+                                <span className="text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded-full ml-2">
+                                  Excluded from % calculation
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {!activity.parentActivityId &&
+                            !activity.countUp &&
+                            !activity.isRewardRest && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="ts-activity-sub-action mt-3 h-11 w-full text-sm"
+                                aria-label="Add sub-activity"
+                                title="Add sub-activity"
+                                onClick={() =>
+                                  setSubActivityDialog({
+                                    isOpen: true,
+                                    parentId: activity.id,
+                                    childId: "",
+                                    requestedSeconds: 0,
+                                  })
+                                }
+                              >
+                                <Icon name="plus" className="mr-2 h-4 w-4" />
+                                Sub
+                              </Button>
+                            )}
+                          {activity.parentActivityId && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="ts-activity-sub-action mt-3 h-11 w-full text-sm"
+                              aria-label="Add time to sub-activity"
+                              title="Add time to sub-activity"
+                              onClick={() =>
+                                setSubActivityDialog({
+                                  isOpen: true,
+                                  parentId: activity.parentActivityId!,
+                                  childId: activity.id,
+                                  requestedSeconds: 0,
+                                })
+                              }
+                            >
+                              <Icon name="plus" className="mr-2 h-4 w-4" />
+                              Add time
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                  <SessionTaskPicker
+                    disabled={isTimerActive}
+                    selectedOccurrenceIds={activities
+                      .map((activity) => activity.taskOccurrenceId)
+                      .filter(Boolean)}
+                    onSelect={addTaskOccurrenceToSession}
+                  />
+                  <Button
+                    variant="outline"
+                    onClick={() => addActivity()}
+                    className="w-full bg-transparent h-10 text-sm"
+                  >
+                    <Icon name="plus" className="h-5 w-5 mr-2" />
+                    Add Activity
+                  </Button>
+                  <SessionPlanningTools
+                    activities={activities}
+                    totalMinutes={calculateTotalSessionMinutes()}
+                    disabled={!controller.isController || isTimerActive || sessionPlanFrozen || sessionRewardEnabled || activities.some(activity => activity.isRewardRest)}
+                    onLoad={(preset) => {
+                      if (!controller.isController || isTimerActive || sessionPlanFrozen || sessionRewardEnabled || activitiesRef.current.some(activity => activity.isRewardRest)) throw new Error("Reset the Session and unschedule Reward Rest before replacing this draft.");
+                      const next = instantiatePreset(preset, canonicalTags.map(tag => tag.id));
+                      setDurationType("duration");
+                      setTotalHours(Math.floor(preset.totalMinutes / 60));
+                      setTotalMinutes(preset.totalMinutes % 60);
+                      commitSessionActivities(applyPlannedDurations(next, preset.totalMinutes * 60));
+                    }}
+                    onFit={async () => {
+                      const signature = JSON.stringify(activitiesRef.current);
+                      const tasks = await timeSliceDb.taskOccurrences.toArray();
+                      const remaining = Object.fromEntries(tasks.filter(task => task.status !== "completed" && task.status !== "missed").map(task => [task.id, Math.max(0, task.plannedDurationSeconds - task.actualFocusedSeconds)]));
+                      if (signature !== JSON.stringify(activitiesRef.current)) throw new Error("The draft changed. Try Fit again.");
+                      const source = activitiesRef.current;
+                      const fitted = fitSelectedWork(source, remaining);
+                      if (!window.confirm(`Fit Session to ${fitted.totalMinutes} minutes of selected work? Before: ${calculateTotalSessionMinutes()} min. After: ${fitted.totalMinutes} min in Set Duration mode. Task estimates provide weights; other activities keep their current minute weight. This changes the duration and allocation of this draft only.`)) return;
+                      if (!timerController.getSnapshot().isController || isTimerActive || sessionPlanFrozen || sessionRewardEnabled || signature !== JSON.stringify(activitiesRef.current)) throw new Error("The Session is no longer editable. Nothing was fitted.");
+                      setDurationType("duration");
+                      setTotalHours(Math.floor(fitted.totalMinutes / 60));
+                      setTotalMinutes(fitted.totalMinutes % 60);
+                      commitSessionActivities(applyPlannedDurations(source.map((activity, index) => ({ ...activity, percentage: fitted.percentages[index] })), fitted.totalMinutes * 60));
+                    }}
+                  />
+                </div>
+
+                </div>
+                <div className="ts-session-start-wrap flex justify-center pt-6">
+                  <Button
+                    size="lg"
+                    onClick={startSession}
+                    disabled={
+                      Math.abs(totalPercentage - 100) > 0.1 ||
+                      (sessionRewardEnabled &&
+                        (!sessionRewardDraftFeasibility.feasible ||
+                          rewardBank.scheduledSeconds > 0))
+                    }
+                    className="w-full sm:w-auto px-8 py-4 text-lg h-12"
+                  >
+                    <Icon name="play" className="h-6 w-6 mr-3" />
+                    Start Session
+                  </Button>
+                </div>
+                <div className="ts-session-allocation space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg sm:text-xl font-semibold">
+                      Time Allocation
+                    </h2>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setSettings((s) => ({
+                          ...s,
+                          showTimeAllocationPanel: !s.showTimeAllocationPanel,
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    >
+                      {settings.showTimeAllocationPanel ? "Hide" : "Show"}
+                    </Button>
+                  </div>
+                  {settings.showTimeAllocationPanel && (
+                    <>
+                      {/* RPG Balance Chart button removed for simplified UI */}
+                      {(() => {
+                        const rpgBalance = getRPGBalance();
+                        const usedTagIds = new Set<string>([
+                          ...activities.flatMap((a) => a.tags || []),
+                          ...dailyActivities.flatMap((a) => a.tags || []),
+                          ...activityTemplates.flatMap((t) => t.tags || []),
+                        ]);
+                        const customTagNames = new Set(
+                          (customTags || []).map((t) => t.toLowerCase()),
+                        );
+                        const hasAnyRelevantTags =
+                          rpgBalance.current.length > 0;
+                        const statsToUse =
+                          usedTagIds.size > 0
+                            ? rpgBalance.current.filter((s) =>
+                                rpgTags.find(
+                                  (rt) =>
+                                    rt.name === s.tagName &&
+                                    usedTagIds.has(rt.id),
+                                ),
+                              )
+                            : rpgBalance.current.filter((s) =>
+                                customTagNames.has(s.tagName.toLowerCase()),
+                              );
+                        const suggestedToUse =
+                          usedTagIds.size > 0
+                            ? rpgBalance.suggested.filter((s) =>
+                                rpgTags.find(
+                                  (rt) =>
+                                    rt.name === s.tagName &&
+                                    usedTagIds.has(rt.id),
+                                ),
+                              )
+                            : rpgBalance.suggested.filter((s) =>
+                                customTagNames.has(s.tagName.toLowerCase()),
+                              );
+                        if (!hasAnyRelevantTags) {
+                          return (
+                            <div className="text-sm text-gray-600 bg-gray-50 p-3 rounded-md">
+                              No tags yet. Create tags in Manage Activities or
+                              add some to activities to see the chart.
+                            </div>
+                          );
+                        }
+                        const finalStats = statsToUse.length
+                          ? statsToUse
+                          : rpgBalance.current;
+                        const finalSuggested = suggestedToUse.length
+                          ? suggestedToUse
+                          : rpgBalance.suggested;
+                        return (
+                          <RPGStatsChart
+                            stats={finalStats}
+                            suggestedStats={finalSuggested}
+                            activities={activities}
+                            dailyActivities={dailyActivities}
+                            rpgTags={rpgTags}
+                            size={600}
+                          />
+                        );
+                      })()}
+                    </>
+                  )}
+                  <div
+                    className="relative h-16 sm:h-12 bg-gray-200 rounded-lg overflow-hidden flex touch-none"
+                    onPointerDown={handleBarDrag}
+                    data-testid="allocation-slider"
+                  >
+                    {activities
+                      .filter((activity) => !activity.countUp)
+                      .map((activity) => (
+                        <div
+                          key={activity.id}
+                          className="h-full flex items-center justify-center text-white font-medium text-sm transition-all duration-200 pointer-events-none"
+                          style={{
+                            width: `${activity.percentage}%`,
+                            backgroundColor: activity.color,
+                          }}
+                        >
+                          {settings.showAllocationPercentage &&
+                            activity.percentage > 10 &&
+                            (() => {
+                              const p = activity.percentage || 0;
+                              if (p === 0) return "0%";
+                              const display = Math.max(1, Math.ceil(p));
+                              return `${display}%`;
+                            })()}
+                        </div>
+                      ))}
+                    {activities
+                      .filter((activity) => !activity.countUp)
+                      .slice(0, -1)
+                      .map((_, index) => {
+                        const nonCountUpActivities = activities.filter(
+                          (activity) => !activity.countUp,
+                        );
+                        const position = nonCountUpActivities
+                          .slice(0, index + 1)
+                          .reduce((sum, a) => sum + a.percentage, 0);
+                        const isDividerLocked =
+                          nonCountUpActivities[index].isLocked &&
+                          nonCountUpActivities[index + 1] &&
+                          nonCountUpActivities[index + 1].isLocked;
+                        return (
+                          <div
+                            key={index}
+                            className={`absolute top-0 w-2 h-full transform -translate-x-1/2
+                            ${
+                              isDividerLocked
+                                ? "bg-slate-600/75 cursor-not-allowed"
+                                : "bg-white/50 border-x border-slate-400/50 cursor-col-resize"
+                            }`}
+                            style={{ left: `${position}%` }}
+                          />
+                        );
+                      })}
+                  </div>
+                </div>
+                  <div className="ts-session-goal rounded-xl border border-violet-200 bg-violet-50 p-3">
                     <label className="flex min-h-11 items-center justify-between gap-3">
                       <span>
                         <strong className="block text-sm text-violet-950">
@@ -20167,182 +21019,7 @@ export default function App() {
                       </div>
                     )}
                   </div>
-                </div>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg sm:text-xl font-semibold">
-                      Time Allocation
-                    </h2>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        setSettings((s) => ({
-                          ...s,
-                          showTimeAllocationPanel: !s.showTimeAllocationPanel,
-                        }))
-                      }
-                      className="h-8 text-xs"
-                    >
-                      {settings.showTimeAllocationPanel ? "Hide" : "Show"}
-                    </Button>
-                  </div>
-                  {settings.showTimeAllocationPanel && (
-                    <>
-                      {/* RPG Balance Chart button removed for simplified UI */}
-                      {(() => {
-                        const rpgBalance = getRPGBalance();
-                        const usedTagIds = new Set<string>([
-                          ...activities.flatMap((a) => a.tags || []),
-                          ...dailyActivities.flatMap((a) => a.tags || []),
-                          ...activityTemplates.flatMap((t) => t.tags || []),
-                        ]);
-                        const customTagNames = new Set(
-                          (customTags || []).map((t) => t.toLowerCase()),
-                        );
-                        const hasAnyRelevantTags =
-                          rpgBalance.current.length > 0;
-                        const statsToUse =
-                          usedTagIds.size > 0
-                            ? rpgBalance.current.filter((s) =>
-                                rpgTags.find(
-                                  (rt) =>
-                                    rt.name === s.tagName &&
-                                    usedTagIds.has(rt.id),
-                                ),
-                              )
-                            : rpgBalance.current.filter((s) =>
-                                customTagNames.has(s.tagName.toLowerCase()),
-                              );
-                        const suggestedToUse =
-                          usedTagIds.size > 0
-                            ? rpgBalance.suggested.filter((s) =>
-                                rpgTags.find(
-                                  (rt) =>
-                                    rt.name === s.tagName &&
-                                    usedTagIds.has(rt.id),
-                                ),
-                              )
-                            : rpgBalance.suggested.filter((s) =>
-                                customTagNames.has(s.tagName.toLowerCase()),
-                              );
-                        if (!hasAnyRelevantTags) {
-                          return (
-                            <div className="text-sm text-gray-600 bg-gray-50 p-3 rounded-md">
-                              No tags yet. Create tags in Manage Activities or
-                              add some to activities to see the chart.
-                            </div>
-                          );
-                        }
-                        const finalStats = statsToUse.length
-                          ? statsToUse
-                          : rpgBalance.current;
-                        const finalSuggested = suggestedToUse.length
-                          ? suggestedToUse
-                          : rpgBalance.suggested;
-                        return (
-                          <RPGStatsChart
-                            stats={finalStats}
-                            suggestedStats={finalSuggested}
-                            activities={activities}
-                            dailyActivities={dailyActivities}
-                            rpgTags={rpgTags}
-                            size={600}
-                          />
-                        );
-                      })()}
-                    </>
-                  )}
-                  <div
-                    className="relative h-16 sm:h-12 bg-gray-200 rounded-lg overflow-hidden flex touch-none"
-                    onPointerDown={handleBarDrag}
-                    data-testid="allocation-slider"
-                  >
-                    {activities
-                      .filter((activity) => !activity.countUp)
-                      .map((activity) => (
-                        <div
-                          key={activity.id}
-                          className="h-full flex items-center justify-center text-white font-medium text-sm transition-all duration-200 pointer-events-none"
-                          style={{
-                            width: `${activity.percentage}%`,
-                            backgroundColor: activity.color,
-                          }}
-                        >
-                          {settings.showAllocationPercentage &&
-                            activity.percentage > 10 &&
-                            (() => {
-                              const p = activity.percentage || 0;
-                              if (p === 0) return "0%";
-                              const display = Math.max(1, Math.ceil(p));
-                              return `${display}%`;
-                            })()}
-                        </div>
-                      ))}
-                    {activities
-                      .filter((activity) => !activity.countUp)
-                      .slice(0, -1)
-                      .map((_, index) => {
-                        const nonCountUpActivities = activities.filter(
-                          (activity) => !activity.countUp,
-                        );
-                        const position = nonCountUpActivities
-                          .slice(0, index + 1)
-                          .reduce((sum, a) => sum + a.percentage, 0);
-                        const isDividerLocked =
-                          nonCountUpActivities[index].isLocked &&
-                          nonCountUpActivities[index + 1] &&
-                          nonCountUpActivities[index + 1].isLocked;
-                        return (
-                          <div
-                            key={index}
-                            className={`absolute top-0 w-2 h-full transform -translate-x-1/2
-                            ${
-                              isDividerLocked
-                                ? "bg-slate-600/75 cursor-not-allowed"
-                                : "bg-white/50 border-x border-slate-400/50 cursor-col-resize"
-                            }`}
-                            style={{ left: `${position}%` }}
-                          />
-                        );
-                      })}
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h2 className="text-lg sm:text-xl font-semibold">
-                      Activities
-                    </h2>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={handleDistributeEqually}
-                        className="h-8 text-xs"
-                      >
-                        Distribute
-                      </Button>
-                      <Badge
-                        variant={
-                          Math.abs(totalPercentage - 100) < 0.1
-                            ? "default"
-                            : "destructive"
-                        }
-                        className="text-xs"
-                      >
-                        Total: {Math.round(totalPercentage)}%
-                      </Badge>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setCurrentPage("spider")}
-                        className="h-8 text-xs"
-                      >
-                        Spider
-                      </Button>
-                    </div>
-                  </div>
+                <div className="ts-session-tags">
                   <TagSectionBoundary
                     resetKey={`session-setup-ratios:${settings.tagRatioMetric}:${settings.tagMatchMode}:${settings.tagChartView}`}
                     onReset={() => setSessionTagSelection([])}
@@ -20383,335 +21060,16 @@ export default function App() {
                       }
                     />
                   </TagSectionBoundary>
-                  <div className="space-y-3">
-                    {activities
-                      .filter((activity) => !activity.isRewardRest)
-                      .map((activity) => (
-                        <div
-                          key={activity.id}
-                          className={`border rounded-lg bg-white p-3 ${activity.parentActivityId ? "ml-5 border-l-4" : ""}`}
-                          data-testid={`session-activity-${activity.id}`}
-                          data-parent-activity-id={activity.parentActivityId}
-                        >
-                          {/* First Row: Color + Name + Lock + Delete */}
-                          <div className="flex items-center gap-3 mb-3">
-                            <button
-                              className="w-8 h-8 rounded-full border-2 border-gray-300 hover:scale-110 transition-transform flex-shrink-0"
-                              style={{ backgroundColor: activity.color }}
-                              onClick={() => {
-                                // Simple random color change - no complex picker
-                                const colorPalette = [
-                                  "hsl(220, 70%, 50%)", // blue
-                                  "hsl(120, 60%, 50%)", // green
-                                  "hsl(280, 60%, 50%)", // purple
-                                  "hsl(0, 70%, 50%)", // red
-                                  "hsl(60, 80%, 50%)", // yellow
-                                  "hsl(320, 60%, 50%)", // pink
-                                  "hsl(250, 70%, 50%)", // indigo
-                                ];
-                                const newColor =
-                                  colorPalette[
-                                    Math.floor(
-                                      Math.random() * colorPalette.length,
-                                    )
-                                  ];
-                                updateActivityColor(activity.id, newColor);
-                              }}
-                            />
-
-                            <Input
-                              value={activity.name}
-                              onChange={(e) =>
-                                updateActivityName(activity.id, e.target.value)
-                              }
-                              onBlur={(e) => {
-                                // If name is empty on blur, set default
-                                if (!e.target.value.trim()) {
-                                  updateActivityName(
-                                    activity.id,
-                                    "New Activity",
-                                  );
-                                }
-                              }}
-                              className="flex-1 h-9 text-sm"
-                              placeholder="Activity name"
-                            />
-
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => toggleLockActivity(activity.id)}
-                              className="h-9 w-9 p-0 flex-shrink-0"
-                            >
-                              <Icon
-                                name={activity.isLocked ? "lock" : "unlock"}
-                                className={`h-4 w-4 ${activity.isLocked ? "text-red-500" : ""}`}
-                              />
-                            </Button>
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => removeActivity(activity.id)}
-                              disabled={activities.length === 1}
-                              className="h-9 w-9 p-0 flex-shrink-0"
-                            >
-                              <Icon name="trash2" className="h-4 w-4" />
-                            </Button>
-                          </div>
-
-                          {/* Second Row: Percentage + Minutes */}
-                          <div className="flex items-center justify-center gap-6">
-                            <div className="flex items-center gap-2">
-                              <Input
-                                aria-label={`${activity.name} percentage`}
-                                type="number"
-                                min="0"
-                                max="100"
-                                step="1"
-                                value={Math.round(activity.percentage)}
-                                onChange={(e) => {
-                                  const value = e.target.value;
-                                  // Allow empty string during editing
-                                  if (value === "") {
-                                    updateAndScalePercentages(activity.id, 0);
-                                  } else {
-                                    updateAndScalePercentages(
-                                      activity.id,
-                                      Number.parseFloat(value) || 0,
-                                    );
-                                  }
-                                }}
-                                onBlur={(e) => {
-                                  // Ensure valid value on blur
-                                  const value =
-                                    Number.parseFloat(e.target.value) || 0;
-                                  updateAndScalePercentages(
-                                    activity.id,
-                                    Math.max(0, Math.min(100, value)),
-                                  );
-                                }}
-                                className="w-20 h-9 text-sm text-center"
-                                disabled={
-                                  activity.isLocked ||
-                                  activity.countUp ||
-                                  Boolean(activity.parentActivityId)
-                                }
-                              />
-                              <span className="text-sm text-gray-600 font-medium">
-                                %
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <Input
-                                aria-label={`${activity.name} minutes`}
-                                type="number"
-                                min="0"
-                                step="1"
-                                value={
-                                  (activity as any).durationDraft !== undefined
-                                    ? (activity as any).durationDraft
-                                    : activity.duration
-                                }
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  if (val === "") {
-                                    setActivities((prev) =>
-                                      prev.map((a) =>
-                                        a.id === activity.id
-                                          ? { ...a, durationDraft: "" }
-                                          : a,
-                                      ),
-                                    );
-                                    return;
-                                  }
-                                  const num = Number.parseInt(val);
-                                  if (Number.isNaN(num) || num < 0) return;
-                                  // Store draft for user editing
-                                  setActivities((prev) =>
-                                    prev.map((a) =>
-                                      a.id === activity.id
-                                        ? { ...a, durationDraft: num }
-                                        : a,
-                                    ),
-                                  );
-                                  // Instant rebalance (pre-session only). Use draft minutes.
-                                  rebalanceAfterManualMinutes(activity.id, num);
-                                }}
-                                onBlur={(e) => {
-                                  const draft = (activity as any).durationDraft;
-                                  if (draft === "" || draft === undefined) {
-                                    // nothing to commit
-                                    setActivities((prev) =>
-                                      prev.map((a) => {
-                                        if (a.id === activity.id) {
-                                          const { durationDraft, ...rest } =
-                                            a as any;
-                                          return rest;
-                                        }
-                                        return a;
-                                      }),
-                                    );
-                                    return;
-                                  }
-                                  const totalMins =
-                                    calculateTotalSessionMinutes();
-                                  const newDur = Math.max(
-                                    0,
-                                    Math.min(draft, totalMins || draft),
-                                  );
-                                  rebalanceAfterManualMinutes(
-                                    activity.id,
-                                    newDur,
-                                  );
-                                  setActivities((prev) =>
-                                    prev.map((a) =>
-                                      a.id === activity.id
-                                        ? (() => {
-                                            const { durationDraft, ...rest } =
-                                              a as any;
-                                            return rest;
-                                          })()
-                                        : a,
-                                    ),
-                                  );
-                                }}
-                                className="w-20 h-9 text-sm text-center"
-                                disabled={
-                                  activity.isLocked ||
-                                  activity.countUp ||
-                                  Boolean(activity.parentActivityId)
-                                }
-                              />
-                              <span className="text-sm text-gray-600 font-medium">
-                                min
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="mt-3 flex justify-start">
-                            <ActivityTagButton
-                              activityName={activity.name}
-                              assignedTags={activity.tags}
-                              tags={canonicalTags}
-                              onClick={() =>
-                                setTagPickerTarget({
-                                  mode: "session",
-                                  activityId: activity.id,
-                                })
-                              }
-                            />
-                          </div>
-
-                          {/* Third Row: Count Up Timer Checkbox */}
-                          {!activity.parentActivityId && (
-                            <div className="flex items-center justify-center gap-2 mt-3">
-                              <input
-                                type="checkbox"
-                                id={`countup-${activity.id}`}
-                                className="w-4 h-4"
-                                checked={activity.countUp || false}
-                                onChange={() =>
-                                  toggleCountUpActivity(activity.id)
-                                }
-                              />
-                              <label
-                                htmlFor={`countup-${activity.id}`}
-                                className="text-sm text-gray-600 font-medium"
-                              >
-                                Count up
-                              </label>
-                              {activity.countUp && (
-                                <span className="text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded-full ml-2">
-                                  Excluded from % calculation
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {!activity.parentActivityId &&
-                            !activity.countUp &&
-                            !activity.isRewardRest && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                className="mt-3 h-11 w-full text-sm"
-                                onClick={() =>
-                                  setSubActivityDialog({
-                                    isOpen: true,
-                                    parentId: activity.id,
-                                    childId: "",
-                                    requestedSeconds: 0,
-                                  })
-                                }
-                              >
-                                <Icon name="plus" className="mr-2 h-4 w-4" />
-                                Add sub-activity
-                              </Button>
-                            )}
-                          {activity.parentActivityId && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              className="mt-3 h-11 w-full text-sm"
-                              onClick={() =>
-                                setSubActivityDialog({
-                                  isOpen: true,
-                                  parentId: activity.parentActivityId!,
-                                  childId: activity.id,
-                                  requestedSeconds: 0,
-                                })
-                              }
-                            >
-                              <Icon name="plus" className="mr-2 h-4 w-4" />
-                              Add time to sub-activity
-                            </Button>
-                          )}
-                        </div>
-                      ))}
-                  </div>
-                  <SessionTaskPicker
-                    disabled={isTimerActive}
-                    selectedOccurrenceIds={activities
-                      .map((activity) => activity.taskOccurrenceId)
-                      .filter(Boolean)}
-                    onSelect={addTaskOccurrenceToSession}
-                  />
-                  <Button
-                    variant="outline"
-                    onClick={() => addActivity()}
-                    className="w-full bg-transparent h-10 text-sm"
-                  >
-                    <Icon name="plus" className="h-5 w-5 mr-2" />
-                    Add Activity
-                  </Button>
-                </div>
-
-                <div className="flex justify-center pt-6">
-                  <Button
-                    size="lg"
-                    onClick={startSession}
-                    disabled={
-                      Math.abs(totalPercentage - 100) > 0.1 ||
-                      (sessionRewardEnabled &&
-                        (!sessionRewardDraftFeasibility.feasible ||
-                          rewardBank.scheduledSeconds > 0))
-                    }
-                    className="w-full sm:w-auto px-8 py-4 text-lg h-12"
-                  >
-                    <Icon name="play" className="h-6 w-6 mr-3" />
-                    Start Session
-                  </Button>
                 </div>
               </>
             )}
           </CardContent>
         </Card>
-      </div>
+      </WorkspaceFrame>
     );
 
   return (
-    <div className="min-h-screen bg-gray-50 p-2 sm:p-4 font-sans">
+    <div className="ts-app min-h-screen bg-gray-50 p-2 sm:p-4 font-sans">
       {!controller.isController && (
         <div
           className="mx-auto mb-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
@@ -20919,6 +21277,11 @@ export default function App() {
       </TagSectionBoundary>
       <SessionSubActivitySheet
         open={subActivityDialog.isOpen}
+        initialAutoSpread={activities.find((activity) => activity.id === subActivityDialog.parentId)?.autoSpreadSubActivities === true}
+        familyRemainingSeconds={activities.filter((activity) =>
+          (activity.id === subActivityDialog.parentId || activity.parentActivityId === subActivityDialog.parentId) && !activity.isCompleted,
+        ).reduce((sum, activity) => sum + Math.max(0, Math.floor(activity.timeRemaining)), 0)}
+        unfinishedChildCount={activities.filter((activity) => activity.parentActivityId === subActivityDialog.parentId && !activity.isCompleted).length}
         parentName={
           activities.find(
             (activity) => activity.id === subActivityDialog.parentId,
@@ -21156,6 +21519,7 @@ export default function App() {
       {addActivityModalState.isOpen && (
         <AddActivityModal
           isOpen={addActivityModalState.isOpen}
+          allowRepeatAdd={!isTimerActive || currentMode === "daily"}
           onClose={() => setAddActivityModalState({ isOpen: false })}
           onAdd={handleAddActivityWithName}
           existingColors={[

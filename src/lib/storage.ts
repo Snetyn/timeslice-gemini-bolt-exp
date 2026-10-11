@@ -48,13 +48,23 @@ const channel =
     ? null
     : new BroadcastChannel("timeslice-state");
 
-const VOLATILE_KEYS = new Set(["timeSliceActivities", "timeSliceFlowmodoro"]);
+const VOLATILE_KEYS = new Set([
+  "timeSliceActivities",
+  "timeSliceFlowmodoro",
+  "timeSliceFocusRest",
+]);
 
 const emit = () => listeners.forEach((listener) => listener());
 
 channel?.addEventListener(
   "message",
   async (event: MessageEvent<{ type?: string; keys?: string[] }>) => {
+    if (event.data?.type === "workspace-restored") {
+      // Cached state from before a full restore must never be written back by
+      // a follower when it later takes control. Reload every open window.
+      window.location.reload();
+      return;
+    }
     if (event.data?.type !== "state-changed" || !event.data.keys?.length)
       return;
     const records = await timeSliceDb.compatibility.bulkGet(event.data.keys);
@@ -81,9 +91,7 @@ export async function hydrateAppStorage() {
     cache.timeSliceActivities = JSON.stringify(sessionRun.activities);
     cache.timeSliceSessionState = JSON.stringify(snapshot);
     if (sessionRun.flowmodoroState !== undefined) {
-      cache.timeSliceFlowmodoro = JSON.stringify(
-        sessionRun.flowmodoroState,
-      );
+      cache.timeSliceFlowmodoro = JSON.stringify(sessionRun.flowmodoroState);
     }
   }
   hydrated = true;
@@ -136,7 +144,11 @@ export async function flushAppStorage() {
     });
   }
   await flushPromise;
+  // Await queued writes too, especially before handing timer ownership to another window.
+  if (changed.size || flushPromise) await flushAppStorage();
 }
+
+timerController.setBeforeYield(flushAppStorage);
 
 const scheduleFlush = (key: string) => {
   if (VOLATILE_KEYS.has(key)) {
@@ -150,6 +162,9 @@ const scheduleFlush = (key: string) => {
 };
 
 export const appStorage = {
+  notifyWorkspaceReplaced() {
+    channel?.postMessage({ type: "workspace-restored" });
+  },
   getItem(key: string): string | null {
     return cache[key] ?? null;
   },

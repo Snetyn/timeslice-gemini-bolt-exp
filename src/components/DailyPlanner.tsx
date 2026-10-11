@@ -248,7 +248,10 @@ export function DailyPlanner({
   };
 
   return (
-    <div className="space-y-3" data-testid="tasks-daily-planner">
+    <div
+      className="ts-daily-planner space-y-3"
+      data-testid="tasks-daily-planner"
+    >
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold">Today</h2>
