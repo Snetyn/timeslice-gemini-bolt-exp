@@ -7,6 +7,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { appStorage, flushAppStorage } from "./lib/storage";
+import { WatchHandoff } from "./components/WatchHandoff";
 import { isNewDay } from "./lib/timing";
 import {
   allocateSessionSeconds,
@@ -20738,6 +20739,13 @@ export default function App() {
         }
         aria-disabled={!controller.isController}
       >
+        {currentPage === "timer" && currentMode === "session" && <WatchHandoff
+          activities={activities}
+          totalSeconds={Math.round(totalSessionMinutes * 60)}
+          settings={settings}
+          blocked={isTimerActive || sessionPlanFrozen ? "Finish or reset the PC session before handing off a fresh plan." : sessionRewardEnabled || activities.some(a => a.isRewardRest || a.manualOnly) ? "Reward Rest and manual-only activities are not supported in this watch release." : Math.abs(totalPercentage - 100) > 0.1 ? "Allocate 100% of the Session before sending." : ""}
+          onImport={() => { void listSessionReports().then(setSessionHistory); }}
+        /> }
         {mainContent}
       </div>
       <InsightsSheet
