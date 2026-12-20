@@ -155,9 +155,11 @@ export async function checkpointPersistedTimers(nowMs = Date.now()) {
 export async function saveSessionReport(
   report: unknown,
   completedAtMs = Date.now(),
+  stableId?: string,
 ) {
-  const id = crypto.randomUUID();
+  const id = stableId ?? crypto.randomUUID();
   return transact(["sessionReports"], async (revision) => {
+    if(stableId){const existing=await timeSliceDb.sessionReports.get(id);if(existing)return existing;}
     const record: SessionHistoryRecord = {
       id,
       value: { completedAtMs, report },
