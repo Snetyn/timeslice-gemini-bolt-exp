@@ -148,8 +148,10 @@ export function WatchSendButton({activities, totalMinutes, settings, disabledRea
       }
       const result=await rpc("send",{p_key:destination,p_session:session});
       if(!(Number(result.revision)>0))throw new Error("Unexpected sync response.");
+      try{localStorage.setItem("timeslice-live-watch-enabled-v1","1");}catch{}
+      window.dispatchEvent(new CustomEvent("timeslice-watch-live-start",{detail:destination}));
       setRevision(Number(result.revision));
-      setStatus("Sent. Open TimeSlice on the watch.");
+      setStatus("Sent. Live sync enabled; open TimeSlice on the watch.");
     } catch(error){setStatus(error instanceof Error?error.message:"Could not send session.");}
     finally{setBusy(false);}
   };
