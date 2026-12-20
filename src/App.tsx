@@ -20753,9 +20753,10 @@ export default function App() {
           currentIndex={currentActivityIndex}
           active={isTimerActive}
           paused={isPaused}
+          frozen={sessionPlanFrozen}
           overall={isTimerActive || sessionPlanFrozen ? getOverallProgress() : 0}
           vaultSeconds={vaultTime}
-          allowed={controller.isController && currentMode === "session" && currentPage !== "manage-activities" && !flowmodoroState.isOnBreak && !sessionRewardEnabled && !activities.some(a => a.isRewardRest)}
+          allowed={controller.isController && currentMode === "session" && !flowmodoroState.isOnBreak}
           canStart={Math.abs(totalPercentage - 100) < 0.1 && activities.length > 0}
           start={() => startSession()}
           pauseResume={pauseResumeTimer}
