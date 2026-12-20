@@ -68,6 +68,8 @@ export function buildWatchSession(activities: any[], totalMinutes: number, setti
         showActivityTimer: settings.showActivityTimer !== false,
         showOverallTime: settings.showOverallTime !== false,
         showAllocation: Boolean(settings.showCircularAllocation),
+        showSegmentLabels: settings.circleShowLabels === true,
+        tapSelectSegments: settings.circleTapSelect === true,
         stripes: settings.segmentShowCompletedStripes !== false,
         highlight: settings.segmentHighlightStyle || "pulse",
       },
