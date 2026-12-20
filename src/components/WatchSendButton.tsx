@@ -124,7 +124,8 @@ export function WatchSendButton({activities, totalMinutes, settings, disabledRea
   };
   return <div className="mt-3 space-y-3">
     <button type="button" className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-      onClick={() => {setOpen(!open);}} aria-expanded={open}>Send to Watch</button>
+      onClick={() => {setOpen(true); if (validKey(key) && !disabledReason && !busy) void send();}} aria-expanded={open} disabled={busy}> {busy ? "Sending…" : "Send to Watch"}</button>
+    {!open && validKey(key) && <button type="button" className="block mx-auto text-xs text-slate-500 underline" onClick={() => setOpen(true)}>Change paired watch</button>}
     {open && <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
       <div className="text-sm font-semibold">Send current session</div>
       <p className="text-xs text-slate-600">Your activities, timing rules, colors and circular display settings are copied to the watch. Start the session there.</p>
