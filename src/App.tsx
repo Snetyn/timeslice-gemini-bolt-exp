@@ -2859,23 +2859,25 @@ const CircularProgress = ({
     console.warn("Circular tag aggregation failed", e);
   }
   const size = 200;
-  const strokeWidth = 18;
+  const labeled = settings?.circleShowLabels === true;
+  const large = settings?.circleLarge === true;
+  const strokeWidth = labeled ? 18 : 12;
   const center = size / 2;
-  const radius = showAllocationRing ? 84 : 88;
-  const activityRadius = radius - 21;
+  const radius = labeled ? (showAllocationRing ? 84 : 88) : center - strokeWidth;
+  const activityRadius = radius - (labeled ? 21 : strokeWidth + 8);
   const circumference = 2 * Math.PI * radius;
   const activityCircumference = 2 * Math.PI * activityRadius;
   const lastShownRef = useRef<Record<string, number>>({});
   // Allocation ring (disabled visually now)
   const allocationStrokeWidth = 4;
-  const allocationRadius = 97;
+  const allocationRadius = labeled ? 97 : radius + strokeWidth / 2 + 2;
   const allocationCircumference = 2 * Math.PI * allocationRadius;
   // Transparent overall progress indicator (outer), slightly wider than segments and moved outward
-  const overallStrokeWidth = strokeWidth + 4; // a little wider than segment stroke
+  const overallStrokeWidth = strokeWidth + (labeled ? 4 : 6); // a little wider than segment stroke
   // Place so its INNER edge lines up with inner edge of colored segment arcs (which sit at radius)
   // Segment arcs use 'radius' as center to outer edge: outerEdge = radius + strokeWidth/2, innerEdge = radius - strokeWidth/2
   // We want: overallInnerEdge = coloredInnerEdge => overallRadius - overallStrokeWidth/2 = radius - strokeWidth/2
-  const overallRadius = radius;
+  const overallRadius = labeled ? radius : radius - strokeWidth / 2 + overallStrokeWidth / 2;
   const overallCircumference = 2 * Math.PI * overallRadius;
   const formatOneDecimal = (n: number) => {
     if (!Number.isFinite(n)) return "0.0";
@@ -2906,7 +2908,8 @@ const CircularProgress = ({
   const segmentLabel = (activity, rotation, angle, idx) => {
     const span = Math.min(359.8, Math.max(0, angle));
     if (span <= 0) return null;
-    const canSelect = !!onSelectActivity && !activity.isAggregatedTag && !activity.isCompleted && !activity.ownTimerCompleted;
+    const canSelect = settings?.circleTapSelect === true && !!onSelectActivity && !activity.isAggregatedTag && !activity.isCompleted && !activity.ownTimerCompleted;
+    if (!labeled && !canSelect) return null;
     const mid = ((rotation + span / 2) % 360 + 360) % 360;
     const reverse = mid > 0 && mid < 180;
     const point = (r, deg) => [center+r*Math.cos(deg*Math.PI/180),center+r*Math.sin(deg*Math.PI/180)];
@@ -2923,14 +2926,12 @@ const CircularProgress = ({
     const id=`timeslice-arc-label-${idx}`;
     const select=()=>canSelect&&onSelectActivity(activity.id);
     return <g>
-      <path d={arc(radius,rotation,rotation+span,1)} fill="none" stroke="transparent" strokeWidth={strokeWidth+6}
-        pointerEvents={canSelect?"stroke":"none"} data-segment-hit={canSelect?"true":undefined}
-        role={canSelect?"button":undefined} tabIndex={canSelect?0:undefined} aria-label={`Select ${name}`}
-        style={{cursor:canSelect?"pointer":"default",touchAction:"manipulation"}}
-        onClick={(event)=>{event.stopPropagation();select();}}
-        onKeyDown={(event)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();select();}}}><title>{name}</title></path>
-      {label&&<><defs><path id={id} d={reverse?arc(labelRadius,to,from,0):arc(labelRadius,from,to,1)}/></defs>
-        <text fontSize={font} fontWeight="700" fill="#132238" stroke="#fff" strokeWidth={.85} paintOrder="stroke" pointerEvents="none">
+      {canSelect&&<path d={arc(radius,rotation,rotation+span,1)} fill="none" stroke="transparent" strokeWidth={strokeWidth+6}
+        pointerEvents="stroke" data-segment-hit="true" aria-label={`Select ${name}`}
+        focusable="false" style={{cursor:"pointer",touchAction:"manipulation",outline:"none",WebkitTapHighlightColor:"transparent"}}
+        onClick={(event)=>{event.stopPropagation();select();}}><title>{name}</title></path>}
+      {labeled&&label&&<><defs><path id={id} d={reverse?arc(labelRadius,to,from,0):arc(labelRadius,from,to,1)}/></defs>
+        <text fontSize={font} fontWeight="600" fill="#132238" stroke="#fff" strokeWidth={.55} paintOrder="stroke" pointerEvents="none">
           <textPath href={`#${id}`} xlinkHref={`#${id}`} startOffset="50%" textAnchor="middle">{label}</textPath>
         </text></>}
     </g>;
@@ -3372,9 +3373,9 @@ const CircularProgress = ({
   };
 
   return (
-    <div className="flex items-center justify-center py-2 w-full">
-      <svg width="100%" viewBox={`0 0 ${size} ${size}`} style={{maxWidth:400,height:"auto",aspectRatio:"1 / 1",touchAction:"manipulation"}}>
-        <style>{`@keyframes pulseSeg {0%{opacity:.25}50%{opacity:.6}100%{opacity:.25}}`}</style>
+    <div className={`flex items-center justify-center w-full ${large?"py-2":"py-4"}`}>
+      <svg width={large?"100%":size} height={large?undefined:size} viewBox={`0 0 ${size} ${size}`} style={{maxWidth:large?360:200,height:"auto",aspectRatio:"1 / 1",touchAction:settings?.sessionDoubleTapCycle?"manipulation":"auto",overflow:"hidden"}}>
+        <style>{`@keyframes pulseSeg {0%{opacity:.25}50%{opacity:.6}100%{opacity:.25}} [data-segment-hit], [data-segment-hit]:focus, [data-segment-hit]:focus-visible {outline:none!important; -webkit-tap-highlight-color:transparent;}`}</style>
         {/* Planned allocation ring (optional) */}
         {renderAllocationRing()}
         {/* Background circles */}
@@ -3445,6 +3446,22 @@ const CircularProgress = ({
     </div>
   );
 };
+
+const SessionCircleOptions=({settings,setSettings,prefix="circle-options"})=>(
+  <div className="space-y-2" data-session-controls="true">
+    {[
+      ["sessionDoubleTapCycle","Double-tap to cycle activities"],
+      ["circleTapSelect","Tap ring segments to select activities"],
+      ["circleShowLabels","Show activity names on ring"],
+      ["circleLarge","Large circular timer on phone"]
+    ].map(([key,label])=>(
+      <div key={key} className="flex items-center justify-between gap-3">
+        <Label htmlFor={prefix+"-"+key} className="text-sm">{label}</Label>
+        <Switch id={prefix+"-"+key} checked={settings[key]===true} onCheckedChange={(checked)=>setSettings(prev=>({...prev,[key]:checked}))}/>
+      </div>
+    ))}
+  </div>
+);
 
 // --- Category/Tag Spider Chart (independent from RPG system) ---
 const SpiderChart = ({
@@ -8530,6 +8547,10 @@ export default function App() {
       compactTagChips: false,
       showRolloverIndicators: true,
       showCircularAllocation: false,
+      circleShowLabels: false,
+      circleTapSelect: false,
+      circleLarge: false,
+      sessionDoubleTapCycle: false,
       showDrainOverlay: false,
       dailyShowElapsedDayOverlay: true,
       // Time window filtering control
@@ -14851,8 +14872,9 @@ export default function App() {
     }
   };
   const handleSessionTap=(event:React.PointerEvent)=>{
+    if(settings.sessionDoubleTapCycle !== true)return;
     const target=event.target as Element;
-    if(target.closest?.("button,a,input,select,textarea,[role=button],[data-segment-hit],[data-testid^=session-activity-],[contenteditable=true]")){lastSessionTap.current={at:0,x:0,y:0};return;}
+    if(target.closest?.("button,a,input,select,textarea,[role=button],[data-segment-hit],[data-testid^=session-activity-],[data-session-controls],summary,[contenteditable=true]")){lastSessionTap.current={at:0,x:0,y:0};return;}
     if(event.pointerType==="mouse"&&event.button!==0)return;
     const t=Date.now(),prev=lastSessionTap.current;
     if(t-prev.at<=350&&Math.hypot(event.clientX-prev.x,event.clientY-prev.y)<42){
@@ -16011,7 +16033,7 @@ export default function App() {
         })()}
       </div>
     ) : isTimerActive && !quickActionInProgress ? (
-      <div className="max-w-2xl mx-auto" onPointerUp={handleSessionTap} style={{touchAction:"manipulation"}}>
+      <div className="max-w-2xl mx-auto" onPointerUp={settings.sessionDoubleTapCycle ? handleSessionTap : undefined} style={{touchAction:settings.sessionDoubleTapCycle?"manipulation":"auto"}}>
         <Card>
           <CardHeader className="pb-3">
             <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -16082,6 +16104,10 @@ export default function App() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3 pt-0">
+            <details className="rounded-md border border-slate-200 px-3 py-1.5" data-session-controls="true">
+              <summary className="cursor-pointer text-xs text-slate-600 select-none">Timer display &amp; gestures</summary>
+              <div className="pt-3 pb-2"><SessionCircleOptions settings={settings} setSettings={setSettings} prefix="active-circle"/></div>
+            </details>
             {settings.showMainProgress &&
               (settings.progressView === "circular" ? (
                 <CircularProgress
@@ -17203,6 +17229,7 @@ export default function App() {
                       </Button>
                     </div>
                   </div>
+                  <SessionCircleOptions settings={settings} setSettings={setSettings} prefix="setup-circle"/>
                   {settings.progressView === "linear" && (
                     <div className="flex items-center justify-between">
                       <Label htmlFor="show-circular-allocation">
