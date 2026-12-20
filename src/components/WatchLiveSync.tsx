@@ -11,7 +11,7 @@ function readEnabled(){try{return localStorage.getItem(LIVE_FLAG)==="1";}catch{r
 
 type Props={
   activities:any[]; totalMinutes:number; settings:any; currentIndex:number;
-  active:boolean; paused:boolean; overall:number; vaultSeconds:number; allowed:boolean; canStart:boolean;
+  active:boolean; paused:boolean; frozen?:boolean; overall:number; vaultSeconds:number; allowed:boolean; canStart:boolean;
   start:()=>void; pauseResume:()=>void; complete:(id:string)=>void;
 };
 
@@ -33,10 +33,11 @@ export function WatchLiveSync(props:Props){
     frame.handoffId=sessionId.current;
     frame.activities=frame.activities.map((item:any,i:number)=>{
       const a=p.activities[i];
-      const psec=a.countUp?0:Math.max(0,Math.round(Number(a.originalPlannedSeconds ?? (a.duration>0?a.duration*60:item.plannedSeconds))||0));
+      const runningPlan=p.active||p.frozen;
+      const psec=a.countUp?0:Math.max(0,Math.min(86400,Math.round(Number(runningPlan?(a.originalPlannedSeconds ?? (a.duration>0?a.duration*60:item.plannedSeconds)):item.plannedSeconds)||0)));
       return {...item,plannedSeconds:psec,minutes:Math.max(1,Math.min(480,Math.round(psec/60))),
-        timeRemaining:Number.isFinite(a.timeRemaining)?a.timeRemaining:psec,
-        isCompleted:!!a.isCompleted,ownTimerCompleted:!!a.ownTimerCompleted,
+        timeRemaining:runningPlan&&Number.isFinite(a.timeRemaining)?a.timeRemaining:psec,
+        isCompleted:runningPlan&&!!a.isCompleted,ownTimerCompleted:runningPlan&&!!a.ownTimerCompleted,isRewardRest:!!a.isRewardRest,
         completedElapsedSeconds:Number.isFinite(a.completedElapsedSeconds)?a.completedElapsedSeconds:undefined,
       };
     });
@@ -50,6 +51,13 @@ export function WatchLiveSync(props:Props){
   };
 
   useEffect(()=>{
+    const accept=(event:Event)=>{const k=(event as CustomEvent<string>).detail;if(!/^[A-Z2-7]{20}$/.test(k||""))return;setKey(k);setEnabled(true);setStatus("Waiting for watch to receive current session…");};
+    const storage=(event:StorageEvent)=>{if(event.key===KEY){const next=loadKey();if(next)setKey(next);}};
+    window.addEventListener("timeslice-watch-live-start",accept);window.addEventListener("storage",storage);
+    return()=>{window.removeEventListener("timeslice-watch-live-start",accept);window.removeEventListener("storage",storage);};
+  },[]);
+
+  useEffect(()=>{
     if(!enabled||!key||!props.allowed)return;
     const run=++generation.current;
     let running=false;
@@ -57,6 +65,7 @@ export function WatchLiveSync(props:Props){
     let lastSent="";
     let lastSentAt=0;
     let seen=0;
+    let firstRevision=0,lastAckRevision=0,lastAckAt=0,lastCheckAt=0;
     const still=()=>generation.current===run;
     const poll=async()=>{
       if(running||!still())return;
@@ -82,11 +91,18 @@ export function WatchLiveSync(props:Props){
         const frame=snapshot();
         const semantic=JSON.stringify({...frame,options:{...frame.options,live:{...frame.options.live,stamp:0}}});
         if(semantic!==lastSent||Date.now()-lastSentAt>3500){
-          await rpc("send",{p_key:channelKey(key,11),p_session:frame});
+          const receipt=await rpc("send",{p_key:channelKey(key,11),p_session:frame});
+          if(!(Number(receipt?.revision)>0))throw new Error("Watch server did not accept the session.");
+          if(!firstRevision)firstRevision=Number(receipt.revision);
           if(!still())return;
           lastFrame.current=frame;lastSent=semantic;lastSentAt=Date.now();
         }
-        if(still())setStatus("Live · watch controls enabled");
+        if(Date.now()-lastCheckAt>2400){
+          const watch=await rpc("get",{p_key:channelKey(key,11)});if(!still())return;lastCheckAt=Date.now();
+          const ack=Number(watch?.received_revision)||0;
+          if(firstRevision&&ack>=firstRevision&&ack>lastAckRevision){lastAckRevision=ack;lastAckAt=Date.now();}
+        }
+        if(still())setStatus(lastAckAt&&Date.now()-lastAckAt<12000?"Live · watch confirmed":"Waiting for watch · open TimeSlice on watch");
       }catch(e){if(still())setStatus(e instanceof Error?e.message:"Live sync unavailable");}
       finally{running=false;if(still())timer=window.setTimeout(poll,1200);}
     };
@@ -111,11 +127,13 @@ export function WatchLiveSync(props:Props){
     }catch(e){setStatus(e instanceof Error?e.message:"Could not connect watch");}
     finally{setConnecting(false);}
   };
+  const reconnect=async()=>{if(connecting)return;setConnecting(true);try{const k=await connectExistingWatch();localStorage.setItem(KEY,JSON.stringify(k));localStorage.setItem(LIVE_FLAG,"1");setKey(k);setEnabled(true);setStatus("Waiting for watch…");}catch(e){setStatus(e instanceof Error?e.message:"Could not connect watch");}finally{setConnecting(false);}};
   if(!props.allowed&&!enabled)return null;
   return <div className="mx-auto mb-2 flex max-w-2xl flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
-    <button type="button" disabled={connecting||!props.allowed} onClick={()=>void toggle()} className={enabled?"rounded-lg bg-emerald-100 px-3 py-2 font-semibold text-emerald-800":"rounded-lg border border-slate-300 px-3 py-2 font-semibold text-slate-800"}>
+    <button type="button" disabled={connecting||(!enabled&&!props.allowed)} onClick={()=>void toggle()} className={enabled?"rounded-lg bg-emerald-100 px-3 py-2 font-semibold text-emerald-800":"rounded-lg border border-slate-300 px-3 py-2 font-semibold text-slate-800"}>
       {connecting?"Connecting…":enabled?"Live watch: ON":"Live sync to watch"}
     </button>
     <span role="status" className="text-xs text-slate-600">{!props.allowed&&enabled?"Live paused outside Session mode":status}</span>
+    {enabled&&status.includes("Waiting")&&<button type="button" className="text-xs underline text-slate-600" disabled={connecting} onClick={()=>void reconnect()}>Reconnect</button>}
   </div>;
 }
