@@ -4,8 +4,10 @@ import { displayActivityColor } from "../domain/activityColor";
 
 const API = "https://kpqwkrxntneysggrpdwv.supabase.co/rest/v1/rpc/timeslice_watch_";
 const PUBLIC_KEY = "sb_publishable_bbGjSflkJlu_-oWvzsZNWQ_ctPGUdow";
-const PAIR_KEY = "timeslice-editor-pair-v1";
-const normalizeKey = (value: string) => value.replace(/[\s-]/g, "").toUpperCase();
+const PAIR_KEY = "timeslice-checklist-watch-v1";
+const BRIDGE = "https://snetyn.github.io/flow-timer-watch/timeslice/connect.html";
+const BRIDGE_ORIGIN = "https://snetyn.github.io";
+const normalizeKey = (value: string) => String(value || "").replace(/[\s-]/g, "").toUpperCase();
 const validKey = (value: string) => /^[A-Z2-7]{20}$/.test(value);
 
 function loadKey() {
@@ -75,6 +77,33 @@ export function buildWatchSession(activities: any[], totalMinutes: number, setti
   return payload;
 }
 
+function connectExistingWatch(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const nonce=handoffId();
+    let popup: Window | null = null;
+    let timer = 0;
+    const finish = (error?: Error, key?: string) => {
+      window.removeEventListener("message", receive);
+      window.clearTimeout(timer);
+      if (error) reject(error); else resolve(key!);
+    };
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== BRIDGE_ORIGIN || event.source !== popup || !event.data) return;
+      if (event.data.type === "timeslice-watch-ready") {
+        popup?.postMessage({type:"timeslice-watch-connect",nonce},BRIDGE_ORIGIN);
+      } else if (event.data.nonce === nonce && event.data.type === "timeslice-watch-key" && validKey(event.data.key)) {
+        finish(undefined,event.data.key);
+      } else if (event.data.nonce === nonce && event.data.type === "timeslice-watch-error") {
+        finish(new Error(String(event.data.message || "No existing watch connection.")));
+      }
+    };
+    window.addEventListener("message", receive);
+    popup=window.open(BRIDGE,"timeslice-watch-connect","popup,width=460,height=560");
+    if (!popup) {finish(new Error("Allow the connection popup, then try again."));return;}
+    timer=window.setTimeout(()=>finish(new Error("Connection timed out. Try opening TimeSlice in your normal browser.")),60000);
+  });
+}
+
 async function rpc(name: string, data: object) {
   const response = await fetch(API+name, {
     method: "POST",
@@ -88,55 +117,47 @@ async function rpc(name: string, data: object) {
 export function WatchSendButton({activities, totalMinutes, settings, disabledReason}: {
   activities: any[]; totalMinutes: number; settings: any; disabledReason?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const [key, setKey] = useState(loadKey);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const [revision, setRevision] = useState(0);
+  const [key,setKey]=useState(loadKey);
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState("");
+  const [revision,setRevision]=useState(0);
   useEffect(() => {
     if (!revision || !validKey(key)) return;
-    let active = true;
-    const check = async () => {
+    let active=true;
+    const check=async()=>{
       try {
-        const result = await rpc("get", {p_key:key});
-        if (active && Number(result.received_revision) >= revision) {
-          setStatus("Received by watch. Start when ready.");
-          setRevision(0);
-        }
-      } catch { /* Continue waiting for the watch to reconnect. */ }
+        const result=await rpc("get",{p_key:key});
+        if(active&&Number(result.received_revision)>=revision){setStatus("Received by watch. Start when ready.");setRevision(0);}
+      } catch { /* Wait for the watch to reconnect. */ }
     };
     void check();
-    const timer = window.setInterval(check, 5000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [revision, key]);
-  const send = async () => {
-    if (disabledReason || busy || !validKey(key)) return;
-    setBusy(true); setRevision(0); setStatus("Sending…");
+    const timer=window.setInterval(check,5000);
+    return ()=>{active=false;window.clearInterval(timer);};
+  },[revision,key]);
+  const send=async(reconnect=false)=>{
+    if(disabledReason||busy)return;
+    setBusy(true);setRevision(0);setStatus("Sending…");
     try {
-      const session = buildWatchSession(activities, totalMinutes, settings);
-      localStorage.setItem(PAIR_KEY, JSON.stringify(key));
-      const result = await rpc("send", {p_key:key,p_session:session});
-      if (!(Number(result.revision)>0)) throw new Error("Unexpected sync response.");
+      const session=buildWatchSession(activities,totalMinutes,settings);
+      let destination=key;
+      if(reconnect||!validKey(destination)){
+        setStatus("Connecting through your existing checklist…");
+        destination=await connectExistingWatch();
+        try {localStorage.setItem(PAIR_KEY,JSON.stringify(destination));}catch{}
+        setKey(destination);
+      }
+      const result=await rpc("send",{p_key:destination,p_session:session});
+      if(!(Number(result.revision)>0))throw new Error("Unexpected sync response.");
       setRevision(Number(result.revision));
-      setStatus("Sent. Open TimeSlice on the watch to receive it.");
-    } catch (error) { setStatus(error instanceof Error ? error.message : "Could not send session."); }
-    finally { setBusy(false); }
+      setStatus("Sent. Open TimeSlice on the watch.");
+    } catch(error){setStatus(error instanceof Error?error.message:"Could not send session.");}
+    finally{setBusy(false);}
   };
-  return <div className="mt-3 space-y-3">
-    <button type="button" className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-      onClick={() => {setOpen(true); if (validKey(key) && !disabledReason && !busy) void send();}} aria-expanded={open} disabled={busy}> {busy ? "Sending…" : "Send to Watch"}</button>
-    {!open && validKey(key) && <button type="button" className="block mx-auto text-xs text-slate-500 underline" onClick={() => setOpen(true)}>Change paired watch</button>}
-    {open && <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <div className="text-sm font-semibold">Send current session</div>
-      <p className="text-xs text-slate-600">Your activities, timing rules, colors and circular display settings are copied to the watch. Start the session there.</p>
-      <label className="block text-xs font-medium text-slate-600" htmlFor="timeslice-watch-key">Watch pairing code</label>
-      <input id="timeslice-watch-key" type="text" autoComplete="off" spellCheck={false} value={key} disabled={busy}
-        placeholder="20-character code from Pair PC" className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm uppercase"
-        onChange={event => {setKey(normalizeKey(event.target.value));setRevision(0);}} />
-      {disabledReason && <p className="text-sm text-amber-700">{disabledReason}</p>}
-      <button type="button" className="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"
-        disabled={busy || !validKey(key) || !!disabledReason} onClick={() => void send()}>{busy ? "Sending…" : "Send current session"}</button>
-      {status && <p role="status" className="text-sm text-slate-700">{status}</p>}
-    </div>}
+  return <div className="mt-3 space-y-2">
+    <button type="button" className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+      disabled={busy||!!disabledReason} onClick={()=>void send()}>{busy?"Sending…":"Send to Watch"}</button>
+    {disabledReason&&<p className="text-sm text-amber-700">{disabledReason}</p>}
+    {status&&<p role="status" className="text-center text-sm text-slate-700">{status}</p>}
+    {validKey(key)&&<button type="button" className="block mx-auto text-xs text-slate-500 underline" disabled={busy||!!disabledReason} onClick={()=>void send(true)}>Reconnect watch</button>}
   </div>;
 }
