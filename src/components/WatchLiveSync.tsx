@@ -12,7 +12,7 @@ function readEnabled(){try{return localStorage.getItem(LIVE_FLAG)==="1";}catch{r
 type Props={
   activities:any[]; totalMinutes:number; settings:any; currentIndex:number;
   active:boolean; paused:boolean; frozen?:boolean; overall:number; vaultSeconds:number; allowed:boolean; canStart:boolean;
-  start:()=>void; pauseResume:()=>void; complete:(id:string)=>void;
+  start:()=>void; pauseResume:()=>void; complete:(id:string)=>void; selectActivity?:(id:string)=>void;
 };
 
 export function WatchLiveSync(props:Props){
@@ -82,6 +82,7 @@ export function WatchLiveSync(props:Props){
             if(c.action==="start"&&!p.active&&p.canStart)p.start();
             else if(c.action==="pause"&&p.active&&!p.paused)p.pauseResume();
             else if(c.action==="resume"&&p.active&&p.paused)p.pauseResume();
+            else if(c.action==="select"&&p.active&&typeof c.activityId==="string")p.selectActivity?.(c.activityId);
             else if(c.action==="complete"&&p.active&&current?.id===c.activityId&&!current.isCompleted&&!current.isRewardRest)p.complete(current.id);
           }
           seen=command.revision;
