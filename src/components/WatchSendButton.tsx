@@ -66,6 +66,7 @@ export function buildWatchSession(activities: any[], totalMinutes: number, setti
         aggregation: settings.progressAggregationMode || "activity",
         showMainProgress: settings.showMainProgress !== false,
         showHUD: settings.circleShowHUD !== false,
+        showActivityRing: settings.circleShowActivityRing !== false,
         showCenterPercent: settings.circleShowPercent !== false,
         centerEffect: settings.circleCenterEffect || "none",
         centerSource: settings.circleCenterSource || "activity",
