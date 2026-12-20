@@ -16,6 +16,7 @@ import {
 import { SessionReportModal } from "./components/SessionReportModal";
 import { WatchSendButton } from "./components/WatchSendButton";
 import { WatchLiveSync } from "./components/WatchLiveSync";
+import { CloudSessionPanel } from "./components/CloudSessionPanel";
 import { SessionSubActivitySheet } from "./components/SessionSubActivitySheet";
 import { ActivityHistoryModal } from "./components/ActivityHistoryModal";
 import { InsightsSheet } from "./components/InsightsSheet";
@@ -8466,6 +8467,8 @@ export default function App() {
     return false;
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [cloudMode,setCloudMode]=useState(()=>{try{return localStorage.getItem("timeslice-cloud-mode")==="1";}catch{return false;}});
+  const toggleCloudMode=(enabled:boolean)=>{try{localStorage.setItem("timeslice-cloud-mode",enabled?"1":"0");}catch{}setCloudMode(enabled);};
   // Removed colorPickerState - using simple random colors instead
   // Removed favoriteColors state - using simple random colors instead
 
@@ -20841,6 +20844,18 @@ export default function App() {
         }
         aria-disabled={!controller.isController}
       >
+        {cloudMode && !isTimerActive && currentMode==="session" && controller.isController ? (
+          <CloudSessionPanel activities={activities} totalMinutes={totalSessionMinutes} settings={settings}
+            onExit={()=>toggleCloudMode(false)} onReport={()=>void listSessionReports().then(setSessionHistory)}
+            renderRing={(s,overall,onSelect)=>{const current=s.activities[s.index];const progress=current?.plannedSeconds?Math.max(0,Math.min(100,(current.plannedSeconds-Math.max(0,current.timeRemaining))/current.plannedSeconds*100)):0;return <CircularProgress activities={s.activities} style={s.options.visual?.style||"segmented"} totalProgress={overall} activityProgress={progress} activityColor={current?.color} totalSessionMinutes={s.plan.reduce((n,a)=>n+a.plannedSeconds,0)/60} currentActivityIndex={s.index} showAllocationRing={s.options.visual?.showAllocation} settings={{...settings,circleShowLabels:s.options.visual?.showSegmentLabels===true,circleTapSelect:s.options.visual?.tapSelectSegments===true,progressAggregationMode:s.options.visual?.aggregation||"activity"}} onSelectActivity={onSelect}/>;}}
+          />
+        ):<>
+          {!isTimerActive && !sessionPlanFrozen && currentMode==="session" && currentPage==="timer" && controller.isController && !sessionRewardEnabled && !activities.some(a=>a.isRewardRest) && !activeDailyActivity && !freeFlowActive && !flowmodoroState.isOnBreak && (
+            <div className="mx-auto mb-2 flex max-w-2xl items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+              <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 font-semibold" onClick={()=>toggleCloudMode(true)}>Shared session · screen-off sync</button>
+              <span className="text-xs text-slate-500">Phone and watch run independently</span>
+            </div>
+          )}
         <WatchLiveSync
           activities={activities}
           totalMinutes={totalSessionMinutes}
@@ -20858,7 +20873,10 @@ export default function App() {
           complete={handleCompleteActivity}
           selectActivity={selectSessionActivityById}
         />
+
         {mainContent}
+        </>}
+
       </div>
       <InsightsSheet
         open={insightsOpen}
