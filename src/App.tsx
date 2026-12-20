@@ -15,6 +15,7 @@ import {
 } from "./lib/session";
 import { SessionReportModal } from "./components/SessionReportModal";
 import { WatchSendButton } from "./components/WatchSendButton";
+import { WatchLiveSync } from "./components/WatchLiveSync";
 import { SessionSubActivitySheet } from "./components/SessionSubActivitySheet";
 import { ActivityHistoryModal } from "./components/ActivityHistoryModal";
 import { InsightsSheet } from "./components/InsightsSheet";
@@ -20745,6 +20746,21 @@ export default function App() {
         }
         aria-disabled={!controller.isController}
       >
+        <WatchLiveSync
+          activities={activities}
+          totalMinutes={totalSessionMinutes}
+          settings={settings}
+          currentIndex={currentActivityIndex}
+          active={isTimerActive}
+          paused={isPaused}
+          overall={isTimerActive || sessionPlanFrozen ? getOverallProgress() : 0}
+          vaultSeconds={vaultTime}
+          allowed={controller.isController && currentMode === "session" && currentPage !== "manage-activities" && !flowmodoroState.isOnBreak && !sessionRewardEnabled && !activities.some(a => a.isRewardRest)}
+          canStart={Math.abs(totalPercentage - 100) < 0.1 && activities.length > 0}
+          start={() => startSession()}
+          pauseResume={pauseResumeTimer}
+          complete={handleCompleteActivity}
+        />
         {mainContent}
       </div>
       <InsightsSheet
