@@ -14,6 +14,7 @@ import {
   distributeEarlyCompletion,
 } from "./lib/session";
 import { SessionReportModal } from "./components/SessionReportModal";
+import { WatchSendButton } from "./components/WatchSendButton";
 import { SessionSubActivitySheet } from "./components/SessionSubActivitySheet";
 import { ActivityHistoryModal } from "./components/ActivityHistoryModal";
 import { InsightsSheet } from "./components/InsightsSheet";
@@ -20703,6 +20704,12 @@ export default function App() {
                     Start Session
                   </Button>
                 </div>
+                <WatchSendButton
+                  activities={activities}
+                  totalMinutes={totalSessionMinutes}
+                  settings={settings}
+                  disabledReason={sessionPlanFrozen ? "Start a fresh session before sending it to the watch." : sessionRewardEnabled || activities.some(a => a.isRewardRest) ? "Reward Rest goals are not yet supported on the watch." : Math.abs(totalPercentage - 100) > 0.1 && activities.some(a => !a.countUp) ? "Allocate 100% of the session first." : undefined}
+                />
               </>
             )}
           </CardContent>
