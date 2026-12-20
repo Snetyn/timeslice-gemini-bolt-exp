@@ -10,7 +10,7 @@ const BRIDGE_ORIGIN = "https://snetyn.github.io";
 const normalizeKey = (value: string) => String(value || "").replace(/[\s-]/g, "").toUpperCase();
 const validKey = (value: string) => /^[A-Z2-7]{20}$/.test(value);
 
-function loadKey() {
+export function loadKey() {
   try { return normalizeKey(JSON.parse(localStorage.getItem(PAIR_KEY) || '""')); }
   catch { return ""; }
 }
@@ -23,7 +23,7 @@ function toHex(color: string) {
   return /^#[0-9a-f]{6}$/i.test(context.fillStyle) ? context.fillStyle : "#64748b";
 }
 
-function handoffId() {
+export function handoffId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 15) | 64;
@@ -77,7 +77,7 @@ export function buildWatchSession(activities: any[], totalMinutes: number, setti
   return payload;
 }
 
-function connectExistingWatch(): Promise<string> {
+export function connectExistingWatch(): Promise<string> {
   return new Promise((resolve, reject) => {
     const nonce=handoffId();
     let popup: Window | null = null;
@@ -104,7 +104,7 @@ function connectExistingWatch(): Promise<string> {
   });
 }
 
-async function rpc(name: string, data: object) {
+export async function rpc(name: string, data: object) {
   const response = await fetch(API+name, {
     method: "POST",
     headers: { apikey: PUBLIC_KEY, "Content-Type": "application/json" },
