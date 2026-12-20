@@ -2796,6 +2796,7 @@ const CircularProgress = ({
   totalSessionMinutes = 0,
   currentActivityIndex,
   showAllocationRing = false,
+  onSelectActivity,
   flowmodoroOverlaySeconds = 0,
   flowmodoroOverlayColor = "#8b5cf6",
   settings,
@@ -2858,23 +2859,23 @@ const CircularProgress = ({
     console.warn("Circular tag aggregation failed", e);
   }
   const size = 200;
-  const strokeWidth = 12;
+  const strokeWidth = 18;
   const center = size / 2;
-  const radius = center - strokeWidth; // base radius for segment arcs
-  const activityRadius = radius - strokeWidth - 8; // inner active ring
+  const radius = showAllocationRing ? 84 : 88;
+  const activityRadius = radius - 21;
   const circumference = 2 * Math.PI * radius;
   const activityCircumference = 2 * Math.PI * activityRadius;
   const lastShownRef = useRef<Record<string, number>>({});
   // Allocation ring (disabled visually now)
   const allocationStrokeWidth = 4;
-  const allocationRadius = radius + strokeWidth / 2 + 2;
+  const allocationRadius = 97;
   const allocationCircumference = 2 * Math.PI * allocationRadius;
   // Transparent overall progress indicator (outer), slightly wider than segments and moved outward
-  const overallStrokeWidth = strokeWidth + 6; // a little wider than segment stroke
+  const overallStrokeWidth = strokeWidth + 4; // a little wider than segment stroke
   // Place so its INNER edge lines up with inner edge of colored segment arcs (which sit at radius)
   // Segment arcs use 'radius' as center to outer edge: outerEdge = radius + strokeWidth/2, innerEdge = radius - strokeWidth/2
   // We want: overallInnerEdge = coloredInnerEdge => overallRadius - overallStrokeWidth/2 = radius - strokeWidth/2
-  const overallRadius = radius - strokeWidth / 2 + overallStrokeWidth / 2;
+  const overallRadius = radius;
   const overallCircumference = 2 * Math.PI * overallRadius;
   const formatOneDecimal = (n: number) => {
     if (!Number.isFinite(n)) return "0.0";
@@ -2901,6 +2902,40 @@ const CircularProgress = ({
     return null;
   };
 
+  // Arc labels stay upright on both halves of the circle; narrow arcs get a short label.
+  const segmentLabel = (activity, rotation, angle, idx) => {
+    const span = Math.min(359.8, Math.max(0, angle));
+    if (span <= 0) return null;
+    const canSelect = !!onSelectActivity && !activity.isAggregatedTag && !activity.isCompleted && !activity.ownTimerCompleted;
+    const mid = ((rotation + span / 2) % 360 + 360) % 360;
+    const reverse = mid > 0 && mid < 180;
+    const point = (r, deg) => [center+r*Math.cos(deg*Math.PI/180),center+r*Math.sin(deg*Math.PI/180)];
+    const arc = (r, from, to, sweep) => {
+      const p=point(r,from),q=point(r,to);
+      return `M ${p[0]} ${p[1]} A ${r} ${r} 0 ${Math.abs(to-from)>180?1:0} ${sweep} ${q[0]} ${q[1]}`;
+    };
+    const inset=Math.min(3,span*.1), from=rotation+inset, to=rotation+span-inset;
+    const labelRadius=radius+(reverse?3:-3), length=(to-from)*Math.PI/180*labelRadius;
+    const name=String(activity.name||"");
+    const font=Math.min(9.5,Math.max(7.5,length/(Math.max(1,name.length)*.64)));
+    const maxChars=Math.floor(length/(font*.64));
+    const label=maxChars<2?"":name.length>maxChars?name.slice(0,maxChars-1)+"…":name;
+    const id=`timeslice-arc-label-${idx}`;
+    const select=()=>canSelect&&onSelectActivity(activity.id);
+    return <g>
+      <path d={arc(radius,rotation,rotation+span,1)} fill="none" stroke="transparent" strokeWidth={strokeWidth+6}
+        pointerEvents={canSelect?"stroke":"none"} data-segment-hit={canSelect?"true":undefined}
+        role={canSelect?"button":undefined} tabIndex={canSelect?0:undefined} aria-label={`Select ${name}`}
+        style={{cursor:canSelect?"pointer":"default",touchAction:"manipulation"}}
+        onClick={(event)=>{event.stopPropagation();select();}}
+        onKeyDown={(event)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();select();}}}><title>{name}</title></path>
+      {label&&<><defs><path id={id} d={reverse?arc(labelRadius,to,from,0):arc(labelRadius,from,to,1)}/></defs>
+        <text fontSize={font} fontWeight="700" fill="#132238" stroke="#fff" strokeWidth={.85} paintOrder="stroke" pointerEvents="none">
+          <textPath href={`#${id}`} xlinkHref={`#${id}`} startOffset="50%" textAnchor="middle">{label}</textPath>
+        </text></>}
+    </g>;
+  };
+
   const renderOuterRing = () => {
     // Linear and circular views share the same count-up/completion/overtime model.
     const perElapsedForFallback = circularEntries.map(
@@ -2921,8 +2956,8 @@ const CircularProgress = ({
         const rotation = cumulativeRotation;
         cumulativeRotation += angle;
         return (
-          <circle
-            key={`progress-fallback-${activity.id}`}
+          <g key={`progress-fallback-${activity.id}`}>
+            <circle
             stroke={activity.color}
             fill="transparent"
             strokeWidth={strokeWidth}
@@ -2933,6 +2968,8 @@ const CircularProgress = ({
             transform={`rotate(${rotation} ${center} ${center})`}
             strokeLinecap="butt"
           />
+            {segmentLabel(activity,rotation,angle,idx)}
+          </g>
         );
       });
     }
@@ -2951,8 +2988,8 @@ const CircularProgress = ({
         const rotation = cumulativeRotation;
         cumulativeRotation += angle;
         return (
-          <circle
-            key={`progress-${activity.id}`}
+          <g key={`progress-${activity.id}`}>
+            <circle
             stroke={activity.color}
             fill="transparent"
             strokeWidth={strokeWidth}
@@ -2963,6 +3000,8 @@ const CircularProgress = ({
             transform={`rotate(${rotation} ${center} ${center})`}
             strokeLinecap="butt"
           />
+            {segmentLabel(activity,rotation,angle,idx)}
+          </g>
         );
       });
     }
@@ -3000,8 +3039,8 @@ const CircularProgress = ({
           const rotation = cumulativeRotation;
           cumulativeRotation += angle;
           return (
+          <g key={`progress-elapsed-${activity.id}`}>
             <circle
-              key={`progress-elapsed-${activity.id}`}
               stroke={activity.color}
               fill="transparent"
               strokeWidth={strokeWidth}
@@ -3012,6 +3051,8 @@ const CircularProgress = ({
               transform={`rotate(${rotation} ${center} ${center})`}
               strokeLinecap="butt"
             />
+            {segmentLabel(activity,rotation,angle,idx)}
+          </g>
           );
         });
       }
@@ -3077,7 +3118,7 @@ const CircularProgress = ({
       // Minimal visual angle to avoid disappearing very small segments (about 0.5 degrees)
       const MIN_DEG = 0.5;
 
-      return activities.map((activity, idx) => {
+      return workingActivities.map((activity, idx) => {
         let segmentAngle = angles[idx];
         if (!segmentAngle || segmentAngle <= 0) return null;
         if (segmentAngle < MIN_DEG) segmentAngle = MIN_DEG;
@@ -3152,10 +3193,8 @@ const CircularProgress = ({
         cumulativeRotation += segmentAngle;
 
         return (
-          <g
-            key={`segment-${activity.id}`}
-            transform={`rotate(${rotation} ${center} ${center})`}
-          >
+          <g key={`segment-${activity.id}`}>
+          <g transform={`rotate(${rotation} ${center} ${center})`}>
             <circle
               stroke={activity.color}
               fill="transparent"
@@ -3263,6 +3302,8 @@ const CircularProgress = ({
                 />
               ))}
           </g>
+          {segmentLabel(activity,rotation,segmentAngle,idx)}
+          </g>
         );
       });
     }
@@ -3331,8 +3372,8 @@ const CircularProgress = ({
   };
 
   return (
-    <div className="flex items-center justify-center py-4">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+    <div className="flex items-center justify-center py-2 w-full">
+      <svg width="100%" viewBox={`0 0 ${size} ${size}`} style={{maxWidth:400,height:"auto",aspectRatio:"1 / 1",touchAction:"manipulation"}}>
         <style>{`@keyframes pulseSeg {0%{opacity:.25}50%{opacity:.6}100%{opacity:.25}}`}</style>
         {/* Planned allocation ring (optional) */}
         {renderAllocationRing()}
@@ -14793,6 +14834,32 @@ export default function App() {
     }
   };
 
+  const lastSessionTap=useRef({at:0,x:0,y:0});
+  const selectSessionActivityById=(id:string)=>{
+    const index=activities.findIndex(activity=>activity.id===id);
+    if(index<0||!isTimerActive||flowmodoroState.isOnBreak||quickActionInProgress||!controller.isController)return;
+    const target=activities[index];
+    if(target.isCompleted||target.ownTimerCompleted||index===currentActivityIndex)return;
+    switchToActivity(index);
+  };
+  const cycleSessionActivity=()=>{
+    if(!isTimerActive||!controller.isController||flowmodoroState.isOnBreak||quickActionInProgress)return;
+    const count=activities.length;
+    for(let offset=1;offset<count;offset++){
+      const index=(currentActivityIndex+offset)%count, target=activities[index];
+      if(!target.isCompleted&&!target.ownTimerCompleted ){selectSessionActivityById(target.id);return;}
+    }
+  };
+  const handleSessionTap=(event:React.PointerEvent)=>{
+    const target=event.target as Element;
+    if(target.closest?.("button,a,input,select,textarea,[role=button],[data-segment-hit],[data-testid^=session-activity-],[contenteditable=true]")){lastSessionTap.current={at:0,x:0,y:0};return;}
+    if(event.pointerType==="mouse"&&event.button!==0)return;
+    const t=Date.now(),prev=lastSessionTap.current;
+    if(t-prev.at<=350&&Math.hypot(event.clientX-prev.x,event.clientY-prev.y)<42){
+      lastSessionTap.current={at:0,x:0,y:0};event.preventDefault();cycleSessionActivity();
+    }else lastSessionTap.current={at:t,x:event.clientX,y:event.clientY};
+  };
+
   const selectRandomActivity = useCallback(() => {
     // Prefer priority/starred activities first; fall back to others
     const prioritized: number[] = [];
@@ -15944,7 +16011,7 @@ export default function App() {
         })()}
       </div>
     ) : isTimerActive && !quickActionInProgress ? (
-      <div className="max-w-2xl mx-auto">
+      <div className="max-w-2xl mx-auto" onPointerUp={handleSessionTap} style={{touchAction:"manipulation"}}>
         <Card>
           <CardHeader className="pb-3">
             <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -16034,6 +16101,7 @@ export default function App() {
                   }
                   totalSessionMinutes={totalSessionMinutes}
                   currentActivityIndex={displayCurrentActivityIndex}
+                  onSelectActivity={selectSessionActivityById}
                   showAllocationRing={settings.showCircularAllocation}
                   flowmodoroOverlaySeconds={
                     settings.flowmodoroEnabled &&
@@ -20761,6 +20829,7 @@ export default function App() {
           start={() => startSession()}
           pauseResume={pauseResumeTimer}
           complete={handleCompleteActivity}
+          selectActivity={selectSessionActivityById}
         />
         {mainContent}
       </div>
