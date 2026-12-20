@@ -2800,6 +2800,7 @@ const CircularProgress = ({
   onSelectActivity,
   flowmodoroOverlaySeconds = 0,
   flowmodoroOverlayColor = "#8b5cf6",
+  running = false,
   settings,
 }) => {
   // Optional aggregation (tags) for circular view
@@ -2866,6 +2867,18 @@ const CircularProgress = ({
   const center = size / 2;
   const radius = labeled ? (showAllocationRing ? 84 : 88) : center - strokeWidth;
   const activityRadius = radius - (labeled ? 21 : strokeWidth + 8);
+  const fxRadius = activityRadius - strokeWidth / 2 - 3;
+  const fxId = "center-fx-" + React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const fx = settings?.circleCenterEffect || "none";
+  const fxSource = settings?.circleCenterSource || "activity";
+  const activeForFx = activities?.[currentActivityIndex];
+  const elapsedForFx = activeForFx?.countUp ? Math.max(0,activeForFx.timeRemaining||0) : Math.max(0,(activeForFx?.plannedSeconds ?? (activeForFx?.duration||0)*60)-(activeForFx?.timeRemaining||0));
+  const fxLevel = Math.max(0,Math.min(1,fxSource==="seconds" ? (elapsedForFx%60)/60 : (fxSource==="session"?totalProgress:activityProgress)/100 || 0));
+  const fxPrevious = useRef({level:fxLevel,id:activeForFx?.id});
+  const fxWrap = fxLevel < fxPrevious.current.level-.5 || (fxSource!=="session"&&fxPrevious.current.id!==activeForFx?.id);
+  useEffect(()=>{fxPrevious.current={level:fxLevel,id:activeForFx?.id};},[fxLevel,activeForFx?.id]);
+  const fxTransition = running&&!fxWrap?"transform 950ms linear":"none";
+  const fxColor = activityColor || "#3b82f6";
   const circumference = 2 * Math.PI * radius;
   const activityCircumference = 2 * Math.PI * activityRadius;
   const lastShownRef = useRef<Record<string, number>>({});
@@ -3377,6 +3390,27 @@ const CircularProgress = ({
     <div className={`flex items-center justify-center w-full ${large?"py-2":"py-4"}`}>
       <svg width={large?"100%":size} height={large?undefined:size} viewBox={`0 0 ${size} ${size}`} style={{maxWidth:large?360:200,height:"auto",aspectRatio:"1 / 1",touchAction:settings?.sessionDoubleTapCycle?"manipulation":"auto",overflow:"hidden"}}>
         <style>{`@keyframes pulseSeg {0%{opacity:.25}50%{opacity:.6}100%{opacity:.25}} [data-segment-hit], [data-segment-hit]:focus, [data-segment-hit]:focus-visible {outline:none!important; -webkit-tap-highlight-color:transparent;}`}</style>
+        {fx !== "none" && (
+          <g clipPath={"url(#"+fxId+")"} pointerEvents="none" aria-hidden="true">
+            <defs><clipPath id={fxId}><circle cx={center} cy={center} r={fxRadius}/></clipPath></defs>
+            <style>{"@keyframes tsCenterWave{from{transform:translateX(0px)}to{transform:translateX(-80px)}} @keyframes tsCenterPulse{0%,100%{opacity:.42}50%{opacity:.76}} @keyframes tsCenterDrop{0%{transform:translateY(-28px);opacity:0}18%{opacity:.8}78%{opacity:.75}100%{transform:translateY(42px);opacity:0}} @media(prefers-reduced-motion:reduce){.ts-center-motion{animation:none!important;transition:none!important}}"}</style>
+            {fx==="pulse"?(
+              <g style={{transformOrigin:"100px 100px",transform:"scale("+Math.sqrt(fxLevel)+")",transition:fxTransition}} className="ts-center-motion">
+                <circle cx={center} cy={center} r={fxRadius} fill={fxColor} opacity=".52" className="ts-center-motion" style={{animation:running?"tsCenterPulse 1s ease-in-out infinite":"none"}}/>
+              </g>
+            ):(
+              <g className="ts-center-motion" style={{transform:"translateY("+(center+fxRadius-fxLevel*2*fxRadius)+"px)",transition:fxTransition}}>
+                <g className="ts-center-motion" style={{animation:running?"tsCenterWave 2.4s linear infinite":"none"}}>
+                  <path d="M -80 0 Q -60 -5 -40 0 T 0 0 T 40 0 T 80 0 T 120 0 T 160 0 T 200 0 T 240 0 T 280 0 T 320 0 L 320 200 L -80 200 Z" fill={fxColor} opacity=".54"/>
+                  <path d="M -80 0 Q -60 3 -40 0 T 0 0 T 40 0 T 80 0 T 120 0 T 160 0 T 200 0 T 240 0 T 280 0 T 320 0" fill="none" stroke={fxColor} strokeWidth="1.5" opacity=".8"/>
+                </g>
+              </g>
+            )}
+            {fx==="drops" && running && <g className="ts-center-motion" style={{animation:"tsCenterDrop 1s ease-in infinite"}}>
+              <path d="M100 58 C96 64 94 67 94 71 A6 6 0 0 0 106 71 C106 67 104 64 100 58Z" fill={fxColor}/>
+            </g>}
+          </g>
+        )}
         {/* Planned allocation ring (optional) */}
         {renderAllocationRing()}
         {/* Background circles */}
@@ -3434,7 +3468,7 @@ const CircularProgress = ({
           transform={`rotate(-90 ${center} ${center})`}
         />
         {/* Flowmodoro overlay removed (outer colored edge) */}
-        <text
+        {settings?.circleShowHUD !== false && settings?.circleShowPercent !== false && <text
           x="50%"
           y="50%"
           textAnchor="middle"
@@ -3442,7 +3476,7 @@ const CircularProgress = ({
           className="text-3xl font-bold fill-current text-slate-700 tabular-nums"
         >
           {formatOneDecimal(totalProgress)}%
-        </text>
+        </text>}
       </svg>
     </div>
   );
@@ -3461,6 +3495,27 @@ const SessionCircleOptions=({settings,setSettings,prefix="circle-options"})=>(
         <Switch id={prefix+"-"+key} checked={settings[key]===true} onCheckedChange={(checked)=>setSettings(prev=>({...prev,[key]:checked}))}/>
       </div>
     ))}
+    <div className="mt-2 border-t border-slate-200 pt-2 space-y-3">
+      {[["circleShowHUD","Show center HUD"],["circleShowPercent","Show center percentage"]].map(([key,label])=>(
+        <div key={key} className="flex items-center justify-between gap-3">
+          <Label htmlFor={prefix+"-"+key} className="text-sm">{label}</Label>
+          <Switch id={prefix+"-"+key} checked={settings[key]!==false} onCheckedChange={checked=>setSettings(prev=>({...prev,[key]:checked}))}/>
+        </div>
+      ))}
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={prefix+"-effect"} className="text-sm">Center effect</Label>
+        <select id={prefix+"-effect"} className="rounded-md border bg-background px-2 py-2 text-sm" value={settings.circleCenterEffect||"none"} onChange={e=>setSettings(prev=>({...prev,circleCenterEffect:e.target.value}))}>
+          <option value="none">Off</option><option value="liquid">Liquid</option><option value="pulse">Pulse</option><option value="drops">Drops</option>
+        </select>
+      </div>
+      {settings.circleCenterEffect && settings.circleCenterEffect!=="none" && <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={prefix+"-source"} className="text-sm">Fill by</Label>
+        <select id={prefix+"-source"} className="rounded-md border bg-background px-2 py-2 text-sm" value={settings.circleCenterSource||"activity"} onChange={e=>setSettings(prev=>({...prev,circleCenterSource:e.target.value}))}>
+          <option value="activity">Current activity</option><option value="session">Entire session</option><option value="seconds">60-second cycle</option>
+        </select>
+      </div>}
+      <p className="text-xs text-slate-500">On the watch, tap the center to temporarily reveal a hidden HUD.</p>
+    </div>
   </div>
 );
 
@@ -8550,6 +8605,10 @@ export default function App() {
       compactTagChips: false,
       showRolloverIndicators: true,
       showCircularAllocation: false,
+      circleShowHUD: true,
+      circleShowPercent: true,
+      circleCenterEffect: "none",
+      circleCenterSource: "activity",
       circleShowLabels: false,
       circleTapSelect: false,
       circleLarge: false,
@@ -16141,6 +16200,7 @@ export default function App() {
                       : 0
                   }
                   flowmodoroOverlayColor={"#8b5cf6"}
+                  running={isTimerActive&&!isPaused}
                   settings={settings}
                 />
               ) : (
@@ -20847,7 +20907,7 @@ export default function App() {
         {cloudMode && !isTimerActive && currentMode==="session" && controller.isController ? (
           <CloudSessionPanel activities={activities} totalMinutes={totalSessionMinutes} settings={settings}
             onExit={()=>toggleCloudMode(false)} onReport={()=>void listSessionReports().then(setSessionHistory)}
-            renderRing={(s,overall,onSelect)=>{const current=s.activities[s.index];const progress=current?.plannedSeconds?Math.max(0,Math.min(100,(current.plannedSeconds-Math.max(0,current.timeRemaining))/current.plannedSeconds*100)):0;return <CircularProgress activities={s.activities} style={s.options.visual?.style||"segmented"} totalProgress={overall} activityProgress={progress} activityColor={current?.color} totalSessionMinutes={s.plan.reduce((n,a)=>n+a.plannedSeconds,0)/60} currentActivityIndex={s.index} showAllocationRing={s.options.visual?.showAllocation} settings={{...settings,circleShowLabels:s.options.visual?.showSegmentLabels===true,circleTapSelect:s.options.visual?.tapSelectSegments===true,progressAggregationMode:s.options.visual?.aggregation||"activity"}} onSelectActivity={onSelect}/>;}}
+            renderRing={(s,overall,onSelect)=>{const current=s.activities[s.index];const progress=current?.plannedSeconds?Math.max(0,Math.min(100,(current.plannedSeconds-Math.max(0,current.timeRemaining))/current.plannedSeconds*100)):0;return <CircularProgress activities={s.activities} style={s.options.visual?.style||"segmented"} totalProgress={overall} activityProgress={progress} activityColor={current?.color} totalSessionMinutes={s.plan.reduce((n,a)=>n+a.plannedSeconds,0)/60} currentActivityIndex={s.index} running={s.status==="running"} showAllocationRing={s.options.visual?.showAllocation} settings={{...settings,circleShowHUD:s.options.visual?.showHUD!==false,circleShowPercent:s.options.visual?.showCenterPercent!==false,circleCenterEffect:s.options.visual?.centerEffect||"none",circleCenterSource:s.options.visual?.centerSource||"activity",circleShowLabels:s.options.visual?.showSegmentLabels===true,circleTapSelect:s.options.visual?.tapSelectSegments===true,progressAggregationMode:s.options.visual?.aggregation||"activity"}} onSelectActivity={onSelect}/>;}}
           />
         ):<>
           {!isTimerActive && !sessionPlanFrozen && currentMode==="session" && currentPage==="timer" && controller.isController && !sessionRewardEnabled && !activities.some(a=>a.isRewardRest) && !activeDailyActivity && !freeFlowActive && !flowmodoroState.isOnBreak && (
