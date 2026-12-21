@@ -6,7 +6,7 @@ const KEY = "sb_publishable_bbGjSflkJlu_-oWvzsZNWQ_ctPGUdow";
 const ORIGIN = "https://snetyn.github.io";
 const BRIDGE = ORIGIN + "/flow-timer-watch/timeslice/connect.html?v=checklist1";
 const STORE = "timeslice-flow-checklist-v1";
-type Task = {id:string;text:string;done:boolean};
+type Task = {id:string;text:string;done:boolean;priority?:boolean};
 type List = {title:string;tasks:Task[];updated_at?:string};
 type Link = {token:string;enabled:boolean;plan:string;remote:string;pending:string[]};
 const initial: Link = {token:"",enabled:false,plan:"",remote:"",pending:[]};
@@ -47,15 +47,15 @@ async function rpc(token:string,name:string,data:object={}):Promise<List>{
 const isExtra=(t:Task)=>t.id.startsWith("e87ac0de")&&t.text==="Extra accomplishment";
 const tasks=(l:List)=>l.tasks.filter(t=>!isExtra(t));
 export const planSignature=(a:any[])=>JSON.stringify(a.map(x=>[String(x.id),String(x.name),x.checklistId||""]));
-const remoteSignature=(l:List)=>JSON.stringify(tasks(l).map(t=>[t.id,t.text,t.done]));
+const remoteSignature=(l:List)=>JSON.stringify(tasks(l).map(t=>[t.id,t.text,t.done,Boolean(t.priority)]));
 const palette=["#3954cf","#089b92","#d38423","#a6539e","#78a523","#c84b61","#397da8","#8860c8"];
 export function makeChecklistPlan(list:List,old:any[],total:number) {
   const available=tasks(list).filter(t=>!t.done);
   const oldById=new Map(old.filter(a=>a.checklistId).map(a=>[a.checklistId,a]));
   const next=available.map((t,i)=>{
     const saved=oldById.get(t.id);
-    return saved ? {...saved,name:t.text,isCompleted:false,ownTimerCompleted:false,completedElapsedSeconds:undefined,parentActivityId:undefined}
-      : {id:"checklist:"+t.id,checklistId:t.id,name:t.text,color:palette[i%palette.length],percentage:0,duration:0,timeRemaining:0,isCompleted:false,isLocked:false,countUp:false,showOnBar:true};
+    return saved ? {...saved,name:t.text,priority:Boolean(t.priority),isCompleted:false,ownTimerCompleted:false,completedElapsedSeconds:undefined,parentActivityId:undefined}
+      : {id:"checklist:"+t.id,checklistId:t.id,name:t.text,priority:Boolean(t.priority),color:palette[i%palette.length],percentage:0,duration:0,timeRemaining:0,isCompleted:false,isLocked:false,countUp:false,showOnBar:true};
   });
   const timed=next.filter(a=>!a.countUp);
   const prior=timed.filter(a=>a.percentage>0);
@@ -165,7 +165,7 @@ export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[
       if(!text)throw new Error("Name each activity before publishing.");
       const match=merged.find(t=>!claimed.has(t.id)&&!isExtra(t)&&((a.checklistId&&t.id===a.checklistId)||(!a.checklistId&&!t.done&&t.text===text)));
       if(match){claimed.add(match.id);match.text=text;return {...a,checklistId:match.id};}
-      const id=handoffId();claimed.add(id);merged.push({id,text,done:false});return {...a,checklistId:id};
+      const id=handoffId();claimed.add(id);merged.push({id,text,done:false,priority:Boolean(a.priority)});return {...a,checklistId:id};
     });
     if(merged.length>50)throw new Error("Checklist supports 50 entries; clear checked items first.");
     const fresh=await rpc(token,"get");
