@@ -153,14 +153,19 @@ export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[
     if(!token)throw new Error("Link Checklist first.");
     const latest=await rpc(token,"get");
     if(live.current.active||live.current.frozen||!live.current.allowed)return;
-    if(!window.confirm("Publish these activity names to the checklist? Existing checklist items and completion states will be kept."))return;
-    const merged=latest.tasks.map(t=>({...t}));
+    const previousIds=new Set<string>((JSON.parse(current.current.plan||"[]") as any[][]).map(x=>String(x[2]||"")).filter(Boolean));
+    const retainedIds=new Set(p.activities.map(a=>String(a.checklistId||"")));
+    const removed=latest.tasks.filter(t=>!t.done&&!isExtra(t)&&previousIds.has(t.id)&&!retainedIds.has(t.id));
+    if(removed.length&&remoteSignature(latest)!==current.current.remote)throw new Error("Checklist changed since the last sync. Reload before deleting linked items.");
+    if(!window.confirm("Publish activity names to Checklist"+(removed.length?", removing "+removed.length+" deleted linked open task(s)":"")+"? Completed and unrelated tasks stay."))return;
+    const merged=latest.tasks.filter(t=>!removed.some(x=>x.id===t.id)).map(t=>({...t}));
+    const claimed=new Set<string>();
     const linked=p.activities.filter(a=>!a.isCompleted).map(a=>{
       const text=String(a.name||"").trim().slice(0,120);
       if(!text)throw new Error("Name each activity before publishing.");
-      const match=merged.find(t=>!isExtra(t)&&((a.checklistId&&t.id===a.checklistId)||(!a.checklistId&&!t.done&&t.text===text)));
-      if(match){match.text=text;return {...a,checklistId:match.id};}
-      const id=handoffId();merged.push({id,text,done:false});return {...a,checklistId:id};
+      const match=merged.find(t=>!claimed.has(t.id)&&!isExtra(t)&&((a.checklistId&&t.id===a.checklistId)||(!a.checklistId&&!t.done&&t.text===text)));
+      if(match){claimed.add(match.id);match.text=text;return {...a,checklistId:match.id};}
+      const id=handoffId();claimed.add(id);merged.push({id,text,done:false});return {...a,checklistId:id};
     });
     if(merged.length>50)throw new Error("Checklist supports 50 entries; clear checked items first.");
     const fresh=await rpc(token,"get");
