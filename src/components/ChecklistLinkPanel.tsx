@@ -1,0 +1,183 @@
+import { useEffect, useRef, useState } from "react";
+import { handoffId } from "./WatchSendButton";
+
+const BASE = "https://kpqwkrxntneysggrpdwv.supabase.co/rest/v1/rpc/flow_checklist_";
+const KEY = "sb_publishable_bbGjSflkJlu_-oWvzsZNWQ_ctPGUdow";
+const ORIGIN = "https://snetyn.github.io";
+const BRIDGE = ORIGIN + "/flow-timer-watch/timeslice/connect.html?v=checklist1";
+const STORE = "timeslice-flow-checklist-v1";
+type Task = {id:string;text:string;done:boolean};
+type List = {title:string;tasks:Task[];updated_at?:string};
+type Link = {token:string;enabled:boolean;plan:string;remote:string;pending:string[]};
+const initial: Link = {token:"",enabled:false,plan:"",remote:"",pending:[]};
+function restore(): Link {
+  try {return {...initial,...JSON.parse(localStorage.getItem(STORE)||"{}")};} catch {return initial;}
+}
+function connect(): Promise<string> {
+  return new Promise((resolve,reject)=>{
+    const nonce=handoffId();
+    let popup:Window|null=null, timer=0, repeat=0;
+    const finish=(error?:Error,token?:string)=>{
+      window.removeEventListener("message",receive);
+      window.clearTimeout(timer);window.clearInterval(repeat);
+      if(error)reject(error);else resolve(token!);
+    };
+    const request=()=>popup?.postMessage({type:"timeslice-checklist-connect",nonce},ORIGIN);
+    const receive=(e:MessageEvent)=>{
+      if(e.origin!==ORIGIN||e.source!==popup||!e.data)return;
+      if(e.data.type==="timeslice-watch-ready"){request();return;}
+      if(e.data.nonce!==nonce)return;
+      if(e.data.type==="timeslice-checklist-token"&&/^[a-f0-9-]{36}$/i.test(e.data.token))finish(undefined,e.data.token);
+      else if(e.data.type==="timeslice-checklist-error")finish(new Error(e.data.message));
+    };
+    window.addEventListener("message",receive);
+    popup=window.open(BRIDGE,"timeslice-checklist-connect","popup,width=460,height=560");
+    if(!popup){finish(new Error("Allow the connection popup, then try again."));return;}
+    repeat=window.setInterval(request,600);
+    timer=window.setTimeout(()=>finish(new Error("Connection timed out. Open the paired Checklist in this browser first.")),60000);
+  });
+}
+async function rpc(token:string,name:string,data:object={}):Promise<List>{
+  const response=await fetch(BASE+name,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify({...data,p_token:token})});
+  if(!response.ok)throw new Error("Checklist sync failed ("+response.status+").");
+  const result=await response.json();
+  if(!result||!Array.isArray(result.tasks))throw new Error("No saved checklist found. Open your paired Checklist first.");
+  return result;
+}
+const isExtra=(t:Task)=>t.id.startsWith("e87ac0de")&&t.text==="Extra accomplishment";
+const tasks=(l:List)=>l.tasks.filter(t=>!isExtra(t));
+export const planSignature=(a:any[])=>JSON.stringify(a.map(x=>[String(x.id),String(x.name),x.checklistId||""]));
+const remoteSignature=(l:List)=>JSON.stringify(tasks(l).map(t=>[t.id,t.text,t.done]));
+const palette=["#3954cf","#089b92","#d38423","#a6539e","#78a523","#c84b61","#397da8","#8860c8"];
+export function makeChecklistPlan(list:List,old:any[],total:number) {
+  const available=tasks(list).filter(t=>!t.done);
+  const oldById=new Map(old.filter(a=>a.checklistId).map(a=>[a.checklistId,a]));
+  const next=available.map((t,i)=>{
+    const saved=oldById.get(t.id);
+    return saved ? {...saved,name:t.text,isCompleted:false,ownTimerCompleted:false,completedElapsedSeconds:undefined,parentActivityId:undefined}
+      : {id:"checklist:"+t.id,checklistId:t.id,name:t.text,color:palette[i%palette.length],percentage:0,duration:0,timeRemaining:0,isCompleted:false,isLocked:false,countUp:false,showOnBar:true};
+  });
+  const timed=next.filter(a=>!a.countUp);
+  const prior=timed.filter(a=>a.percentage>0);
+  const fallback=prior.length?prior.reduce((sum,a)=>sum+a.percentage,0)/prior.length:1;
+  const sum=timed.reduce((n,a)=>n+(a.percentage>0?a.percentage:fallback),0);
+  return next.map(a=>{
+    const percentage=a.countUp?0:(a.percentage>0?a.percentage:fallback)/sum*100;
+    const duration=Math.max(0,total)*percentage/100;
+    return {...a,percentage,duration,timeRemaining:a.countUp?0:Math.round(duration*60),originalPlannedSeconds:undefined};
+  });
+}
+
+export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[])=>void;totalMinutes:number;active:boolean;frozen:boolean;allowed:boolean;complete:(id:string)=>void}){
+  const [link,setLink]=useState(restore);
+  const [status,setStatus]=useState("");
+  const [busy,setBusy]=useState(false);
+  const live=useRef(props);live.current=props;
+  const current=useRef(link);current.current=link;
+  const previous=useRef<{running:boolean;done:Map<string,boolean>}|null>(null);
+  const busyRef=useRef(false);
+  const save=(patch:Partial<Link>)=>{
+    const next={...current.current,...patch};current.current=next;
+    try{localStorage.setItem(STORE,JSON.stringify(next));}catch{}
+    setLink(next);
+  };
+  const apply=(list:List)=>{
+    const p=live.current;
+    const next=makeChecklistPlan(list,p.activities,p.totalMinutes);
+    save({plan:planSignature(next),remote:remoteSignature(list),enabled:true});
+    p.setActivities(next);
+    setStatus(next.length?next.length+" open tasks linked":"No open checklist tasks");
+  };
+  const job=async(fn:()=>Promise<void>,visible=true)=>{
+    if(busyRef.current)return;busyRef.current=true;if(visible)setBusy(true);
+    try{await fn();}catch(e){setStatus(e instanceof Error?e.message:"Checklist offline");}
+    finally{busyRef.current=false;if(visible)setBusy(false);}
+  };
+  const load=()=>void job(async()=>{
+    if(!live.current.allowed||live.current.active||live.current.frozen)return;
+    const token=current.current.token||await connect();
+    save({token});
+    const list=await rpc(token,"get");
+    if(live.current.active||live.current.frozen||!live.current.allowed)return;
+    if(live.current.activities.length&&!window.confirm("Load the open Checklist tasks into the current TimeSlice plan? Existing linked activities retain their colors and relative allocations."))return;
+    apply(list);
+  });
+  // Save only newly completed linked tasks during a real session, not stale history.
+  const completionSignature=JSON.stringify(props.activities.map(a=>[a.checklistId,Boolean(a.isCompleted)]));
+  useEffect(()=>{
+    const map=new Map<string,boolean>(props.activities.filter(a=>a.checklistId).map(a=>[String(a.checklistId),Boolean(a.isCompleted)]));
+    const old=previous.current;
+    previous.current={running:props.active||props.frozen,done:map};
+    if(!link.enabled||!props.allowed||!old?.running)return;
+    const ids=[...map].filter(([id,done])=>done&&old.done.get(id)===false).map(([id])=>id);
+    if(ids.length)save({pending:[...new Set([...current.current.pending,...ids])]});
+  },[completionSignature,props.active,props.frozen,props.allowed,link.enabled]);
+  useEffect(()=>{
+    if(!link.enabled||!link.token||!props.allowed)return;
+    let stopped=false;
+    const sync=()=>void job(async()=>{
+      const token=current.current.token;
+      if(!current.current.enabled||!token)return;
+      let list=await rpc(token,"get");
+      if(stopped||current.current.token!==token||!current.current.enabled)return;
+      for(const id of [...current.current.pending]){
+        const task=list.tasks.find(t=>t.id===id);
+        if(task&&!task.done)list=await rpc(token,"toggle",{p_id:id,p_done:true});
+        if(stopped||current.current.token!==token||!current.current.enabled)return;
+        save({pending:current.current.pending.filter(x=>x!==id)});
+      }
+      const p=live.current;
+      if(!p.allowed)return;
+      if(p.active||p.frozen){
+        if(p.active){
+          const done=new Set(tasks(list).filter(t=>t.done).map(t=>t.id));
+          const match=p.activities.find(a=>a.checklistId&&!a.isCompleted&&done.has(a.checklistId)&&!p.activities.some(c=>c.parentActivityId===a.id&&!c.isCompleted));
+          if(match)p.complete(match.id);
+        }
+        setStatus("Linked · plan changes wait until timer ends");
+        return;
+      }
+      if(p.activities.some(a=>a.isCompleted)){setStatus("Linked · load a fresh plan when ready");return;}
+      if(planSignature(p.activities)!==current.current.plan){setStatus("Local plan edited · publish or reload");return;}
+      if(remoteSignature(list)!==current.current.remote)apply(list);
+      else setStatus("Linked · checklist up to date");
+    },false);
+    sync();const interval=window.setInterval(sync,3500);
+    window.addEventListener("focus",sync);
+    return()=>{stopped=true;window.clearInterval(interval);window.removeEventListener("focus",sync);};
+  },[link.enabled,link.token,props.allowed]);
+  const publish=()=>void job(async()=>{
+    const p=live.current;
+    if(p.active||p.frozen||!p.allowed)return;
+    const token=current.current.token;
+    if(!token)throw new Error("Link Checklist first.");
+    const latest=await rpc(token,"get");
+    if(live.current.active||live.current.frozen||!live.current.allowed)return;
+    if(!window.confirm("Publish these activity names to the checklist? Existing checklist items and completion states will be kept."))return;
+    const merged=latest.tasks.map(t=>({...t}));
+    const linked=p.activities.filter(a=>!a.isCompleted).map(a=>{
+      const text=String(a.name||"").trim().slice(0,120);
+      if(!text)throw new Error("Name each activity before publishing.");
+      const match=merged.find(t=>!isExtra(t)&&((a.checklistId&&t.id===a.checklistId)||(!a.checklistId&&!t.done&&t.text===text)));
+      if(match){match.text=text;return {...a,checklistId:match.id};}
+      const id=handoffId();merged.push({id,text,done:false});return {...a,checklistId:id};
+    });
+    if(merged.length>50)throw new Error("Checklist supports 50 entries; clear checked items first.");
+    const fresh=await rpc(token,"get");
+    if(fresh.updated_at!==latest.updated_at||JSON.stringify(fresh.tasks)!==JSON.stringify(latest.tasks))throw new Error("Checklist changed during publish. Try again.");
+    if(live.current.active||live.current.frozen||!live.current.allowed||planSignature(live.current.activities)!==planSignature(p.activities))throw new Error("Plan changed during publish. Try again.");
+    const saved=await rpc(token,"put",{p_title:latest.title||"Checklist",p_tasks:merged});
+    if(live.current.active||live.current.frozen||planSignature(live.current.activities)!==planSignature(p.activities)){setStatus("Published · reload later to link the current plan");return;}
+    const next=p.activities.map(a=>linked.find(x=>x.id===a.id)||a);
+    save({plan:planSignature(next),remote:remoteSignature(saved)});
+    p.setActivities(next);setStatus("Published · activities linked");
+  });
+  if(!props.allowed&&!link.enabled)return null;
+  const locked=props.active||props.frozen||!props.allowed;
+  const button="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-40";
+  return <section className="mb-3 rounded-xl border border-slate-200 bg-white p-3 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+    <div className="flex flex-wrap items-center gap-2"><button className={button+" font-semibold"} disabled={busy||locked} onClick={link.enabled?()=>{save({enabled:false,plan:"",remote:""});setStatus("Checklist unlinked");}:load}>{link.enabled?"Checklist sync: ON":"Link Checklist"}</button>
+    {link.enabled&&<><button className={button} disabled={busy||locked} onClick={load}>Load checklist</button><button className={button} disabled={busy||locked} onClick={publish}>Publish plan</button></>}
+    </div><p className="mt-1 text-xs opacity-70" aria-live="polite">{status||"Optional shared task list · timer settings stay in TimeSlice"}</p>
+  </section>;
+}
