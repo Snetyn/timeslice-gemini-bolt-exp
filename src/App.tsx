@@ -16,6 +16,7 @@ import {
 import { SessionReportModal } from "./components/SessionReportModal";
 import { WatchSendButton } from "./components/WatchSendButton";
 import { WatchLiveSync } from "./components/WatchLiveSync";
+import { ChecklistLinkPanel } from "./components/ChecklistLinkPanel";
 import { CloudSessionPanel } from "./components/CloudSessionPanel";
 import { SessionSubActivitySheet } from "./components/SessionSubActivitySheet";
 import { ActivityHistoryModal } from "./components/ActivityHistoryModal";
@@ -20924,6 +20925,15 @@ export default function App() {
               <span className="text-xs text-slate-500">Phone and watch run independently</span>
             </div>
           )}
+        <ChecklistLinkPanel
+          activities={activities}
+          setActivities={setActivities}
+          totalMinutes={totalSessionMinutes}
+          active={isTimerActive}
+          frozen={sessionPlanFrozen}
+          allowed={controller.isController && currentMode === "session" && !flowmodoroState.isOnBreak}
+          complete={handleCompleteActivity}
+        />
         <WatchLiveSync
           activities={activities}
           totalMinutes={totalSessionMinutes}
