@@ -2869,15 +2869,16 @@ const CircularProgress = ({
   const radius = labeled ? (showAllocationRing ? 84 : 88) : center - strokeWidth;
   const activityRadius = radius - (labeled ? 21 : strokeWidth + 8);
   const showInnerRing = settings?.circleShowActivityRing !== false;
+  const fx = settings?.circleCenterEffect || "none";
+  const showOuterRing = !(["expand","rise"].includes(fx) && settings?.circleShowOuterRing === false);
   const fxRadius = showInnerRing
     ? activityRadius - strokeWidth / 2 - 3
-    : radius - (strokeWidth + 4) / 2 - 3;
+    : showOuterRing ? radius - (strokeWidth + 4) / 2 - 3 : center - 3;
   // Display-only shading; keep saved activity colors unchanged.
   const circleShade = (color) => typeof color==="string" && /^#[0-9a-f]{6}$/i.test(color)
     ? "#"+[1,3,5].map(i=>Math.round(parseInt(color.slice(i,i+2),16)*.90).toString(16).padStart(2,"0")).join("")
     : color;
   const fxId = "center-fx-" + React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const fx = settings?.circleCenterEffect || "none";
   const fxSource = settings?.circleCenterSource || "activity";
   const activeForFx = activities?.[currentActivityIndex];
   const elapsedForFx = activeForFx?.countUp ? Math.max(0,activeForFx.timeRemaining||0) : Math.max(0,(activeForFx?.plannedSeconds ?? (activeForFx?.duration||0)*60)-(activeForFx?.timeRemaining||0));
@@ -3420,16 +3421,16 @@ const CircularProgress = ({
           </g>
         )}
         {/* Planned allocation ring (optional) */}
-        {renderAllocationRing()}
+        {showOuterRing && renderAllocationRing()}
         {/* Background circles */}
-        <circle
+        {showOuterRing && <circle
           stroke="#e2e8f0"
           fill="transparent"
           strokeWidth={strokeWidth}
           r={radius}
           cx={center}
           cy={center}
-        />
+        />}
         {showInnerRing && <circle
           stroke="#e2e8f0"
           fill="transparent"
@@ -3440,7 +3441,7 @@ const CircularProgress = ({
         />}
 
         {/* Overall transparent progress ring (outer) */}
-        <circle
+        {showOuterRing && <circle
           stroke="#94a3b8" /* slate-400 */
           fill="transparent"
           strokeWidth={overallStrokeWidth}
@@ -3454,13 +3455,13 @@ const CircularProgress = ({
           cy={center}
           transform={`rotate(-90 ${center} ${center})`}
           opacity={0.35}
-        />
+        />}
 
         {/* Segment divider lines for segmented style */}
-        {renderSegmentDividers()}
+        {showOuterRing && renderSegmentDividers()}
 
         {/* Colored segments ring (restored) */}
-        {renderOuterRing()}
+        {showOuterRing && renderOuterRing()}
 
         {/* Inner Activity Ring */}
         {showInnerRing && <circle
@@ -3516,6 +3517,10 @@ const SessionCircleOptions=({settings,setSettings,prefix="circle-options"})=>(
           <option value="none">Off</option><option value="expand">Expanding circle</option><option value="rise">Bottom-up fill</option><option value="liquid">Liquid</option><option value="pulse">Pulse</option><option value="drops">Drops</option>
         </select>
       </div>
+      {["expand","rise"].includes(settings.circleCenterEffect) && <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={prefix+"-outer"} className="text-sm">Show outer task ring</Label>
+        <Switch id={prefix+"-outer"} checked={settings.circleShowOuterRing!==false} onCheckedChange={checked=>setSettings(prev=>({...prev,circleShowOuterRing:checked}))}/>
+      </div>}
       {settings.circleCenterEffect && settings.circleCenterEffect!=="none" && <div className="flex items-center justify-between gap-3">
         <Label htmlFor={prefix+"-source"} className="text-sm">Fill by</Label>
         <select id={prefix+"-source"} className="rounded-md border bg-background px-2 py-2 text-sm" value={settings.circleCenterSource||"activity"} onChange={e=>setSettings(prev=>({...prev,circleCenterSource:e.target.value}))}>
@@ -8615,6 +8620,7 @@ export default function App() {
       showCircularAllocation: false,
       circleShowHUD: true,
       circleShowActivityRing: true,
+      circleShowOuterRing: true,
       circleShowPercent: true,
       circleCenterEffect: "none",
       circleCenterSource: "activity",
@@ -20916,7 +20922,7 @@ export default function App() {
         {cloudMode && !isTimerActive && currentMode==="session" && controller.isController ? (
           <CloudSessionPanel activities={activities} totalMinutes={totalSessionMinutes} settings={settings}
             onExit={()=>toggleCloudMode(false)} onReport={()=>void listSessionReports().then(setSessionHistory)}
-            renderRing={(s,overall,onSelect)=>{const current=s.activities[s.index];const progress=current?.plannedSeconds?Math.max(0,Math.min(100,(current.plannedSeconds-Math.max(0,current.timeRemaining))/current.plannedSeconds*100)):0;return <CircularProgress activities={s.activities} style={s.options.visual?.style||"segmented"} totalProgress={overall} activityProgress={progress} activityColor={current?.color} totalSessionMinutes={s.plan.reduce((n,a)=>n+a.plannedSeconds,0)/60} currentActivityIndex={s.index} running={s.status==="running"} showAllocationRing={s.options.visual?.showAllocation} settings={{...settings,circleShowHUD:s.options.visual?.showHUD!==false,circleShowActivityRing:s.options.visual?.showActivityRing!==false,circleShowPercent:s.options.visual?.showCenterPercent!==false,circleCenterEffect:s.options.visual?.centerEffect||"none",circleCenterSource:s.options.visual?.centerSource||"activity",circleShowLabels:s.options.visual?.showSegmentLabels===true,circleTapSelect:s.options.visual?.tapSelectSegments===true,progressAggregationMode:s.options.visual?.aggregation||"activity"}} onSelectActivity={onSelect}/>;}}
+            renderRing={(s,overall,onSelect)=>{const current=s.activities[s.index];const progress=current?.plannedSeconds?Math.max(0,Math.min(100,(current.plannedSeconds-Math.max(0,current.timeRemaining))/current.plannedSeconds*100)):0;return <CircularProgress activities={s.activities} style={s.options.visual?.style||"segmented"} totalProgress={overall} activityProgress={progress} activityColor={current?.color} totalSessionMinutes={s.plan.reduce((n,a)=>n+a.plannedSeconds,0)/60} currentActivityIndex={s.index} running={s.status==="running"} showAllocationRing={s.options.visual?.showAllocation} settings={{...settings,circleShowHUD:s.options.visual?.showHUD!==false,circleShowActivityRing:s.options.visual?.showActivityRing!==false,circleShowOuterRing:s.options.visual?.showOuterRing!==false,circleShowPercent:s.options.visual?.showCenterPercent!==false,circleCenterEffect:s.options.visual?.centerEffect||"none",circleCenterSource:s.options.visual?.centerSource||"activity",circleShowLabels:s.options.visual?.showSegmentLabels===true,circleTapSelect:s.options.visual?.tapSelectSegments===true,progressAggregationMode:s.options.visual?.aggregation||"activity"}} onSelectActivity={onSelect}/>;}}
           />
         ):<>
           {!isTimerActive && !sessionPlanFrozen && currentMode==="session" && currentPage==="timer" && controller.isController && !sessionRewardEnabled && !activities.some(a=>a.isRewardRest) && !activeDailyActivity && !freeFlowActive && !flowmodoroState.isOnBreak && (
