@@ -3402,16 +3402,16 @@ const CircularProgress = ({
           <g clipPath={"url(#"+fxId+")"} pointerEvents="none" aria-hidden="true">
             <defs><clipPath id={fxId}><circle cx={center} cy={center} r={fxRadius}/></clipPath></defs>
             <style>{"@keyframes tsCenterWave{from{transform:translateX(0px)}to{transform:translateX(-80px)}} @keyframes tsCenterPulse{0%,100%{opacity:.42}50%{opacity:.76}} @keyframes tsCenterDrop{0%{transform:translateY(-28px);opacity:0}18%{opacity:.8}78%{opacity:.75}100%{transform:translateY(42px);opacity:0}} @media(prefers-reduced-motion:reduce){.ts-center-motion{animation:none!important;transition:none!important}}"}</style>
-            {fx==="pulse"?(
+            {(fx==="pulse"||fx==="expand")?(
               <g style={{transformOrigin:"100px 100px",transform:"scale("+Math.sqrt(fxLevel)+")",transition:fxTransition}} className="ts-center-motion">
-                <circle cx={center} cy={center} r={fxRadius} fill={fxColor} opacity=".52" className="ts-center-motion" style={{animation:running?"tsCenterPulse 1s ease-in-out infinite":"none"}}/>
+                <circle cx={center} cy={center} r={fxRadius} fill={fxColor} opacity={fx==="expand" ? .73 : .52} className="ts-center-motion" style={{animation:fx==="pulse"&&running?"tsCenterPulse 1s ease-in-out infinite":"none"}}/>
               </g>
             ):(
               <g className="ts-center-motion" style={{transform:"translateY("+(center+fxRadius-fxLevel*2*fxRadius)+"px)",transition:fxTransition}}>
-                <g className="ts-center-motion" style={{animation:running?"tsCenterWave 2.4s linear infinite":"none"}}>
+                {fx==="rise" ? <rect x={0} y={0} width={200} height={200} fill={fxColor} opacity=".73"/> : <g className="ts-center-motion" style={{animation:running?"tsCenterWave 2.4s linear infinite":"none"}}>
                   <path d="M -80 0 Q -60 -5 -40 0 T 0 0 T 40 0 T 80 0 T 120 0 T 160 0 T 200 0 T 240 0 T 280 0 T 320 0 L 320 200 L -80 200 Z" fill={fxColor} opacity=".59"/>
                   <path d="M -80 0 Q -60 3 -40 0 T 0 0 T 40 0 T 80 0 T 120 0 T 160 0 T 200 0 T 240 0 T 280 0 T 320 0" fill="none" stroke={fxColor} strokeWidth="1.5" opacity=".8"/>
-                </g>
+                </g>}
               </g>
             )}
             {fx==="drops" && running && <g className="ts-center-motion" style={{animation:"tsCenterDrop 1s ease-in infinite"}}>
@@ -3512,8 +3512,8 @@ const SessionCircleOptions=({settings,setSettings,prefix="circle-options"})=>(
       ))}
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor={prefix+"-effect"} className="text-sm">Center effect</Label>
-        <select id={prefix+"-effect"} className="rounded-md border bg-background px-2 py-2 text-sm" value={settings.circleCenterEffect||"none"} onChange={e=>setSettings(prev=>({...prev,circleCenterEffect:e.target.value}))}>
-          <option value="none">Off</option><option value="liquid">Liquid</option><option value="pulse">Pulse</option><option value="drops">Drops</option>
+        <select id={prefix+"-effect"} className="rounded-md border bg-background px-2 py-2 text-sm" value={settings.circleCenterEffect||"none"} onChange={e=>{const effect=e.target.value;setSettings(prev=>({...prev,circleCenterEffect:effect,...((effect==="expand"||effect==="rise")?{circleShowActivityRing:false}:{})}));}}>
+          <option value="none">Off</option><option value="expand">Expanding circle</option><option value="rise">Bottom-up fill</option><option value="liquid">Liquid</option><option value="pulse">Pulse</option><option value="drops">Drops</option>
         </select>
       </div>
       {settings.circleCenterEffect && settings.circleCenterEffect!=="none" && <div className="flex items-center justify-between gap-3">
