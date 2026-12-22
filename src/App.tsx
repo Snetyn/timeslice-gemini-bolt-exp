@@ -16,6 +16,7 @@ import {
 import { SessionReportModal } from "./components/SessionReportModal";
 import { WatchSendButton } from "./components/WatchSendButton";
 import { WatchLiveSync } from "./components/WatchLiveSync";
+import { WatchDisplayPanel } from "./components/WatchDisplayPanel";
 import { ChecklistLinkPanel } from "./components/ChecklistLinkPanel";
 import { CloudSessionPanel } from "./components/CloudSessionPanel";
 import { SessionSubActivitySheet } from "./components/SessionSubActivitySheet";
@@ -20919,6 +20920,7 @@ export default function App() {
         }
         aria-disabled={!controller.isController}
       >
+        {currentMode==="session" && controller.isController && <WatchDisplayPanel />}
         {cloudMode && !isTimerActive && currentMode==="session" && controller.isController ? (
           <CloudSessionPanel activities={activities} totalMinutes={totalSessionMinutes} settings={settings}
             onExit={()=>toggleCloudMode(false)} onReport={()=>void listSessionReports().then(setSessionHistory)}
