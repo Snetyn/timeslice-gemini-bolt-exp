@@ -228,7 +228,7 @@ input[type="text"] {
 .ts-local-send{background:transparent}
 .ts-state-dot{height:8px;width:8px;border-radius:100%;background:#56c9a0;box-shadow:0 0 8px #56c9a055}
 .ts-state-dot.paused{background:#e8bc78;box-shadow:none}
-.ts-running .ts-circular-visual svg,.ts-cloud-panel .ts-circular-visual svg{max-width:min(100%,340px)!important;width:min(100%,340px)!important;height:auto!important;filter:drop-shadow(0 8px 14px #0002)}
+.ts-running .ts-circular-visual svg,.ts-cloud-panel .ts-circular-visual svg{height:auto;filter:drop-shadow(0 8px 14px #0002)}
 .ts-running .ts-circular-visual{margin:0 auto;padding:10px 0 0;min-width:0}
 .ts-timer-face{padding:8px 0;color:var(--ts-ink)}
 .ts-timer-face [aria-label="Current activity time"]{font-variant-numeric:tabular-nums;font-family:inherit;font-weight:780;font-size:clamp(42px,12vw,66px);letter-spacing:-2px;line-height:1}
@@ -292,3 +292,8 @@ input[type="text"] {
 /* Daily, Free Flow and other existing workspaces retain their light treatment. */
 .ts-other-mode{--ts-bg:#f0f4f9;--ts-surface:#fff;--ts-panel:#edf3f9;--ts-line:#ccd9e5;--ts-ink:#172e42;--ts-muted:#546d82;--ts-accent:#146a87;--ts-on-accent:#fff;--ts-green:#16654c}
 .ts-other-mode>div.rounded-lg.border{overflow:visible}
+
+/* Keep the selected circular size. Give empty allocations a deliberate track. */
+.ts-session [data-testid="allocation-slider"]{border:1px solid var(--ts-line);background:#dce7f1;border-radius:12px}
+.ts-night .ts-session [data-testid="allocation-slider"]{background:#102033!important}
+.ts-session [data-testid="allocation-slider"]:empty::after{content:"No countdown allocations yet";display:flex;align-items:center;justify-content:center;width:100%;font-size:12px;color:var(--ts-muted)}
