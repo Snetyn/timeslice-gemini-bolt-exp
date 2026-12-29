@@ -84,17 +84,23 @@ export function WatchDisplayPanel(){
   return <details className="mx-auto mb-2 max-w-2xl rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800">
     <summary className="cursor-pointer font-semibold">Watch display settings</summary>
     <p className="mt-2 text-xs text-slate-500">Change the watch independently, even during a session. Unchanged fields keep their current watch settings.</p>
-    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {controls.map(c=><label key={c.key} className="flex items-center justify-between gap-2">
-        <span className="min-w-0 text-xs font-medium">{c.label}</span>
-        <select className="max-w-[56%] rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs" value={values[c.key]||KEEP} onChange={e=>setValues(prev=>({...prev,[c.key]:e.target.value}))}>
-          <option value={KEEP}>No change</option>
-          {c.choices.map(([value,label])=><option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>)}
+    <div className="mt-3 grid gap-2">
+      {[
+        {title:"Theme & center",keys:["theme","vivid","effect","source","hud","showCenterPercent","showActivityTimer","showOverallTime"]},
+        {title:"Rings & activity colors",keys:["inner","outer","showMainProgress","style","aggregation","showSegmentLabels","showAllocation","stripes","highlight"]},
+        {title:"Interaction",keys:["tapSelectSegments"]},
+      ].map(group=><details className="ts-setting-group" key={group.title}><summary><span><strong>{group.title}</strong></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body grid gap-3">
+        {controls.filter(c=>group.keys.includes(c.key)).map(c=><label key={c.key} className="flex items-center justify-between gap-2">
+          <span className="min-w-0 text-xs font-medium">{c.label}</span>
+          <select className="min-h-11 max-w-[57%] rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs" value={values[c.key]||KEEP} onChange={e=>setValues(prev=>({...prev,[c.key]:e.target.value}))}>
+            <option value={KEEP}>No change</option>
+            {c.choices.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>)}
+      </div></details>)}
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-40" disabled={busy||!!pending||!selected.length} onClick={()=>void send()}>Apply to watch</button>
+      <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-40" disabled={busy||!!pending||!selected.length} onClick={()=>void send()}>Apply to watch{selected.length? " ("+selected.length+")":""}</button>
       <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40" disabled={busy||!!pending} onClick={()=>void send(true)}>Follow session UI</button>
       {pending&&<button type="button" className="text-xs underline" onClick={()=>{setPending(null);setStatus("Sent · watch will apply when online");}}>Stop waiting</button>}
     </div>

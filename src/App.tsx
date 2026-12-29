@@ -3397,7 +3397,7 @@ const CircularProgress = ({
   };
 
   return (
-    <div className={`flex items-center justify-center w-full ${large?"py-2":"py-4"}`}>
+    <div className={`ts-circular-visual flex items-center justify-center w-full ${large?"py-2":"py-4"}`}>
       <svg width={large?"100%":size} height={large?undefined:size} viewBox={`0 0 ${size} ${size}`} style={{maxWidth:large?360:200,height:"auto",aspectRatio:"1 / 1",touchAction:settings?.sessionDoubleTapCycle?"manipulation":"auto",overflow:"hidden"}}>
         <style>{`@keyframes pulseSeg {0%{opacity:.25}50%{opacity:.6}100%{opacity:.25}} [data-segment-hit], [data-segment-hit]:focus, [data-segment-hit]:focus-visible {outline:none!important; -webkit-tap-highlight-color:transparent;}`}</style>
         {fx !== "none" && (
@@ -8536,6 +8536,9 @@ export default function App() {
     return false;
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [phoneAppearance,setPhoneAppearance]=useState(()=>{try{return localStorage.getItem("timeslice-phone-appearance")==="light"?"light":"dark";}catch{return "dark";}});
+  useEffect(()=>{try{localStorage.setItem("timeslice-phone-appearance",phoneAppearance);}catch{}},[phoneAppearance]);
+  useEffect(()=>{const dismiss=(event:PointerEvent)=>{document.querySelectorAll<HTMLDetailsElement>(".ts-menu[open]").forEach(menu=>{if(event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});};const escape=(event:KeyboardEvent)=>{if(event.key==="Escape")document.querySelectorAll<HTMLDetailsElement>(".ts-menu[open]").forEach(menu=>menu.open=false);};document.addEventListener("pointerdown",dismiss);document.addEventListener("keydown",escape);return()=>{document.removeEventListener("pointerdown",dismiss);document.removeEventListener("keydown",escape);};},[]);
   const [cloudMode,setCloudMode]=useState(()=>{try{return localStorage.getItem("timeslice-cloud-mode")==="1";}catch{return false;}});
   const toggleCloudMode=(enabled:boolean)=>{try{localStorage.setItem("timeslice-cloud-mode",enabled?"1":"0");}catch{}setCloudMode(enabled);};
   // Removed colorPickerState - using simple random colors instead
@@ -16117,81 +16120,26 @@ export default function App() {
         })()}
       </div>
     ) : isTimerActive && !quickActionInProgress ? (
-      <div className="max-w-2xl mx-auto" onPointerUp={settings.sessionDoubleTapCycle ? handleSessionTap : undefined} style={{touchAction:settings.sessionDoubleTapCycle?"manipulation":"auto"}}>
+      <div className="ts-session ts-running max-w-2xl mx-auto" onPointerUp={settings.sessionDoubleTapCycle ? handleSessionTap : undefined} style={{touchAction:settings.sessionDoubleTapCycle?"manipulation":"auto"}}>
         <Card>
-          <CardHeader className="pb-3">
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <CardTitle className="text-lg sm:text-xl">
-                TimeSlice Timer
-              </CardTitle>
-              <div className="grid w-full grid-cols-3 gap-1 sm:w-auto sm:flex sm:space-x-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setInsightsOpen(true)}
-                  className="h-7 min-w-0 px-1 text-[11px] sm:h-8 sm:px-2 sm:text-xs"
-                >
-                  Insights
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={pauseResumeTimer}
-                  className="h-7 w-16 sm:h-8 sm:w-20 text-xs"
-                >
-                  <Icon
-                    name={isPaused ? "play" : "pause"}
-                    className="h-3 w-3 mr-1"
-                  />
-                  {isPaused ? "Resume" : "Pause"}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={resetSession}
-                  className="h-7 w-14 sm:h-8 sm:w-16 text-xs"
-                >
-                  <Icon name="rotateCcw" className="h-3 w-3 mr-1" />
-                  Reset
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={exitSession}
-                  className="h-7 w-14 sm:h-8 sm:w-16 text-xs"
-                  title="Exit (preserve progress)"
-                >
-                  <Icon name="square" className="h-3 w-3 mr-1" />
-                  Exit
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={selectRandomActivity}
-                  disabled={
-                    activities.filter((a) => !a.isCompleted).length <= 1
-                  }
-                  className="h-7 w-16 sm:h-8 sm:w-20 text-xs"
-                >
-                  <Icon name="dice" className="h-3 w-3 mr-1" />
-                  Random
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={openQuickAction}
-                  className="h-7 min-w-0 border-amber-300 px-1 text-[11px] text-amber-800 sm:h-8 sm:px-2 sm:text-xs"
-                >
-                  ⚡ Quick
-                </Button>
-              </div>
+          <CardHeader className="ts-running-header">
+            <div className="ts-header-row">
+              <div><CardTitle className="ts-brand">TimeSlice</CardTitle><p className="ts-subtitle"><span className={"ts-state-dot "+(isPaused?"paused":"")}></span>{isPaused?"Paused":"Session in progress"}</p></div>
+              <details className="ts-menu" data-session-controls="true">
+                <summary aria-label="Session menu">☰ Menu</summary>
+                <div className="ts-menu-list" onClick={event=>{if((event.target as HTMLElement).closest("button"))event.currentTarget.closest("details")?.removeAttribute("open");}}>
+                  <button type="button" onClick={()=>setInsightsOpen(true)}>Insights</button>
+                  <button type="button" onClick={selectRandomActivity} disabled={activities.filter(a=>!a.isCompleted).length<=1}>Random activity</button>
+                  <button type="button" onClick={openQuickAction}>Quick action</button>
+                  <button type="button" onClick={()=>setPhoneAppearance(v=>v==="dark"?"light":"dark")}>{phoneAppearance==="dark"?"Light appearance":"Dark appearance"}</button>
+                  <button type="button" onClick={resetSession}>Reset session</button>
+                  <button type="button" onClick={exitSession} className="ts-danger">Exit session (preserve progress)</button>
+                </div>
+              </details>
             </div>
           </CardHeader>
           <CardContent className="space-y-3 pt-0">
-            <details className="rounded-md border border-slate-200 px-3 py-1.5" data-session-controls="true">
-              <summary className="cursor-pointer text-xs text-slate-600 select-none">Timer display &amp; gestures</summary>
-              <div className="pt-3 pb-2"><SessionCircleOptions settings={settings} setSettings={setSettings} prefix="active-circle"/></div>
-            </details>
+
             {settings.showMainProgress &&
               (settings.progressView === "circular" ? (
                 <CircularProgress
@@ -16255,7 +16203,7 @@ export default function App() {
                   className="mb-2"
                 />
               ))}
-            <div className="text-center space-y-2">
+            <div className="ts-timer-face text-center space-y-2">
               <div className="flex items-center justify-center space-x-2">
                 <div
                   className="w-4 h-4 sm:w-5 sm:h-5 rounded-full"
@@ -16293,7 +16241,11 @@ export default function App() {
                 </Badge>
               )}
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-center">
+            <div className="ts-run-actions" data-session-controls="true">
+              <Button onClick={pauseResumeTimer} className="ts-main-action"><Icon name={isPaused?"play":"pause"} className="h-4 w-4 mr-2"/>{isPaused?"Resume":"Pause"}</Button>
+              <Button variant="outline" className="ts-complete-action" disabled={!currentActivity||currentActivity.isCompleted||currentActivity.isRewardRest||activities.some(a=>a.parentActivityId===currentActivity.id&&!a.isCompleted)} onClick={()=>currentActivity&&handleCompleteActivity(currentActivity.id)}>✓ Complete task</Button>
+            </div>
+            <div className="ts-session-metrics">
               <div className="space-y-0.5">
                 <div className="text-xs text-gray-600">Time Vault</div>
                 <div className="text-lg font-semibold text-green-600">
@@ -16326,6 +16278,7 @@ export default function App() {
                 </div>
               )}
             </div>
+            <details className="ts-setting-group ts-optional" data-session-controls="true"><summary><span><strong>Timer display &amp; gestures</strong></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body"><SessionCircleOptions settings={settings} setSettings={setSettings} prefix="active-circle"/></div></details>
             <Separator />
 
             {/* Flowmodoro Rest Timer - hide when pseudo "Flow Reserve" row is active in drain mode and not currently on break */}
@@ -16398,7 +16351,7 @@ export default function App() {
               )}
 
             <div className="space-y-2">
-              <TagSectionBoundary
+<details className="ts-setting-group ts-optional"><summary><span><strong>Tag balance</strong></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body">              <TagSectionBoundary
                 resetKey={`session-ratios:${settings.tagRatioMetric}:${settings.tagMatchMode}:${settings.tagChartView}`}
                 onReset={() => setSessionTagSelection([])}
               >
@@ -16437,7 +16390,7 @@ export default function App() {
                     }))
                   }
                 />
-              </TagSectionBoundary>
+              </TagSectionBoundary></div></details>
               <h3 className="font-semibold text-sm">Activities</h3>
               <div className="space-y-1">
                 {settings.flowmodoroEnabled &&
@@ -16904,7 +16857,7 @@ export default function App() {
               <Button
                 variant="outline"
                 onClick={() => addActivity()}
-                className="w-full mt-1 bg-blue-50 border-blue-200 hover:bg-blue-100 h-8 text-sm"
+                className="w-full mt-1 bg-blue-50 border-blue-200 hover:bg-blue-100 h-11 text-sm"
               >
                 <Icon name="plus" className="h-3 w-3 mr-2" />
                 Add Activity
@@ -16914,7 +16867,7 @@ export default function App() {
         </Card>
       </div>
     ) : (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
+      <div className={"max-w-4xl mx-auto px-1 sm:px-6 "+(currentMode==="session"?"ts-session":"ts-other-mode")}>
         {sessionReportOpen && lastSessionReport && (
           <SessionReportModal
             report={lastSessionReport}
@@ -16937,116 +16890,31 @@ export default function App() {
           />
         )}
         <Card className="overflow-hidden">
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between space-y-2 sm:space-y-0">
-              <CardTitle className="text-2xl sm:text-3xl font-bold">
-                TimeSlice
-              </CardTitle>
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setTasksHubOpen(true)}
-                  aria-label="Manage Activities and Tasks"
-                  className="flex-1 sm:flex-none h-9 text-sm"
-                >
-                  <Icon name="settings" className="h-4 w-4 mr-2" />
-                  Tasks
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setActivityHistoryOpen(true)}
-                  className="flex-1 sm:flex-none h-9 text-sm"
-                >
-                  History
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setInsightsOpen(true)}
-                  className="flex-1 sm:flex-none h-9 text-sm"
-                >
-                  Insights
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setDecisionCheckpoint({
-                      open: true,
-                      reason: "manual",
-                      sourceKey: "idle",
-                      foregroundBackgroundMs: 0,
-                    })
-                  }
-                  className="flex-1 sm:flex-none h-9 text-sm"
-                >
-                  Choose next
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={openQuickAction}
-                  className="flex-1 border-amber-300 text-amber-800 sm:flex-none h-9 text-sm hover:bg-amber-50"
-                  aria-label="Start a Quick Action"
-                >
-                  ⚡ Quick action
-                </Button>
-                {/* Spider Chart button removed */}
-                {/* RPG Stats button removed */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    console.log("showSettings before toggle:", showSettings);
-                    setShowSettings(!showSettings);
-                  }}
-                  className="flex-1 sm:flex-none h-9 text-sm"
-                >
-                  <Icon name="settings" className="h-4 w-4 mr-2" />
-                  Settings
-                </Button>
+          <CardHeader className="ts-plan-header">
+            <div className="ts-header-row">
+              <div><CardTitle className="ts-brand">TimeSlice</CardTitle><p className="ts-subtitle">Plan your time</p></div>
+              <div className="ts-header-actions">
+                <Button variant="outline" onClick={openQuickAction} className="ts-quick" aria-label="Start a Quick Action">⚡ Quick</Button>
+                <details className="ts-menu">
+                  <summary aria-label="Open TimeSlice menu">☰ Menu</summary>
+                  <div className="ts-menu-list" onClick={event=>{if((event.target as HTMLElement).closest("button"))event.currentTarget.closest("details")?.removeAttribute("open");}}>
+                    <button type="button" onClick={()=>setTasksHubOpen(true)}>Activities & tasks</button>
+                    <button type="button" onClick={()=>setActivityHistoryOpen(true)}>History</button>
+                    <button type="button" onClick={()=>setInsightsOpen(true)}>Insights</button>
+                    <button type="button" onClick={()=>setDecisionCheckpoint({open:true,reason:"manual",sourceKey:"idle",foregroundBackgroundMs:0})}>Choose next</button>
+                    <button type="button" onClick={()=>setShowSettings(v=>!v)}>Settings</button>
+                    <button type="button" onClick={()=>setPhoneAppearance(v=>v==="dark"?"light":"dark")}>{phoneAppearance==="dark"?"Light appearance":"Dark appearance"}</button>
+                  </div>
+                </details>
               </div>
             </div>
           </CardHeader>
           <CardContent className="space-y-6 p-4 sm:p-6">
             {showSettings && (
-              <Card className="bg-gray-50">
-                <CardHeader>
-                  <CardTitle className="text-lg">Timer Settings</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
-                    <Label htmlFor="vault-prediction-mode">
-                      Time Vault and Predicted End
-                    </Label>
-                    <select
-                      id="vault-prediction-mode"
-                      value={settings.vaultPredictionMode || "linked"}
-                      onChange={(event) =>
-                        setSettings((previous) => ({
-                          ...previous,
-                          vaultPredictionMode: event.target.value,
-                        }))
-                      }
-                      className="mt-2 min-h-11 w-full rounded-lg border border-blue-200 bg-white px-3 text-sm"
-                    >
-                      <option value="linked">
-                        Linked · task allocation controls the end
-                      </option>
-                      <option value="independent">
-                        Independent · preserve task + Vault schedule
-                        (recommended)
-                      </option>
-                    </select>
-                    <p className="mt-2 text-xs text-slate-600">
-                      Independent keeps Predicted End stable when time moves
-                      between a task and the Vault. It never rewrites
-                      allocations or history.
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-violet-100 bg-violet-50 p-3">
+              <section className="ts-settings" aria-label="Timer settings">
+                <div className="ts-settings-head"><h2>Settings</h2><button type="button" className="ts-secondary" onClick={()=>setShowSettings(false)}>Done</button></div>
+                <div className="ts-setting-groups">
+                <details className="ts-setting-group"><summary><span><strong>Appearance & display</strong><small>Rings, colors, HUD, layout</small></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body space-y-3">                  <div className="rounded-lg border border-violet-100 bg-violet-50 p-3">
                     <Label htmlFor="color-intensity">Color intensity</Label>
                     <select
                       id="color-intensity"
@@ -17067,216 +16935,6 @@ export default function App() {
                       colors are unchanged.
                     </p>
                   </div>
-                  <div className="rounded-lg border border-slate-200 bg-white p-3">
-                    <Label>Decision checkpoint</Label>
-                    <p className="mt-1 text-xs text-slate-600">
-                      The manual Choose next action is always available while
-                      idle.
-                    </p>
-                    <label className="mt-2 flex min-h-11 items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(settings.promptAfterActivity)}
-                        onChange={(event) =>
-                          setSettings((previous) => ({
-                            ...previous,
-                            promptAfterActivity: event.target.checked,
-                          }))
-                        }
-                      />
-                      Prompt after an activity stops
-                    </label>
-                    <label className="flex min-h-11 items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(settings.promptWhenReturningIdle)}
-                        onChange={(event) =>
-                          setSettings((previous) => ({
-                            ...previous,
-                            promptWhenReturningIdle: event.target.checked,
-                          }))
-                        }
-                      />
-                      Prompt when returning idle after 15 minutes
-                    </label>
-                  </div>
-                  {navigator.storage?.persist && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3">
-                      <div>
-                        <Label>Keep TimeSlice data on this device</Label>
-                        <p className="mt-1 text-xs text-slate-600">
-                          Requests protected IndexedDB storage for installed PWA
-                          use.
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void requestPersistentStorage()}
-                      >
-                        {storagePersistent === true
-                          ? "Storage protected"
-                          : "Protect storage"}
-                      </Button>
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    <Label>Overtime Behavior</Label>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant={
-                          settings.overtimeType === "none"
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            overtimeType: "none",
-                          }))
-                        }
-                      >
-                        Off
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={
-                          settings.overtimeType === "postpone"
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            overtimeType: "postpone",
-                          }))
-                        }
-                      >
-                        Postpone
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={
-                          settings.overtimeType === "drain"
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            overtimeType: "drain",
-                          }))
-                        }
-                      >
-                        Drain
-                      </Button>
-                    </div>
-                    {settings.overtimeType === "drain" && (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                        <div className="mb-1 text-xs font-medium text-slate-600">
-                          Drain donors
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button
-                            size="sm"
-                            variant={
-                              settings.overtimeDrainStrategy === "proportional"
-                                ? "default"
-                                : "outline"
-                            }
-                            onClick={() =>
-                              setSettings((current) => ({
-                                ...current,
-                                overtimeDrainStrategy: "proportional",
-                              }))
-                            }
-                          >
-                            All proportionally
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={
-                              settings.overtimeDrainStrategy === "next"
-                                ? "default"
-                                : "outline"
-                            }
-                            onClick={() =>
-                              setSettings((current) => ({
-                                ...current,
-                                overtimeDrainStrategy: "next",
-                              }))
-                            }
-                          >
-                            Next in order
-                          </Button>
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Starred activities are always protected. Lock only
-                          affects manual allocation editing.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
-                    <div>
-                      <Label htmlFor="early-completion-policy">
-                        Early completion
-                      </Label>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Choose where unused countdown time goes when a task is
-                        marked complete.
-                      </p>
-                    </div>
-                    <select
-                      id="early-completion-policy"
-                      className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
-                      value={settings.earlyCompletionPolicy}
-                      onChange={(event) =>
-                        setSettings((prev) => ({
-                          ...prev,
-                          earlyCompletionPolicy: event.target.value,
-                          earlyCompletionTargetId:
-                            event.target.value === "target"
-                              ? prev.earlyCompletionTargetId
-                              : "",
-                        }))
-                      }
-                    >
-                      <option value="vault">Send unused time to vault</option>
-                      <option value="target">
-                        Add it to one task (keep session end)
-                      </option>
-                      <option value="distribute">
-                        Distribute it across remaining tasks (keep session end)
-                      </option>
-                    </select>
-                    {settings.earlyCompletionPolicy === "target" && (
-                      <select
-                        className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
-                        value={settings.earlyCompletionTargetId}
-                        onChange={(event) =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            earlyCompletionTargetId: event.target.value,
-                          }))
-                        }
-                      >
-                        <option value="">Choose a target task</option>
-                        {activities
-                          .filter(
-                            (activity) =>
-                              !activity.isCompleted && !activity.countUp,
-                          )
-                          .map((activity) => (
-                            <option key={activity.id} value={activity.id}>
-                              {activity.name}
-                            </option>
-                          ))}
-                      </select>
-                    )}
-                  </div>
-                  <Separator />
                   <div className="space-y-2">
                     <Label>Progress View</Label>
                     <div className="flex items-center gap-2">
@@ -17640,8 +17298,290 @@ export default function App() {
                       />
                     </div>
                   )}
-                  <Separator />
-                  <div className="space-y-3 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+                  {/* Segment Visualization */}
+                  <div className="space-y-2">
+                    <Label className="font-semibold">
+                      Segment Visualization
+                    </Label>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm">Highlight current segment</span>
+                      <div className="flex gap-1">
+                        {["pulse", "bracket", "none"].map((opt) => (
+                          <Button
+                            key={opt}
+                            size="sm"
+                            variant={
+                              settings.segmentHighlightStyle === opt
+                                ? "default"
+                                : "outline"
+                            }
+                            onClick={() =>
+                              setSettings((p) => ({
+                                ...p,
+                                segmentHighlightStyle: opt,
+                              }))
+                            }
+                          >
+                            {opt}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm">Completed segment stripes</span>
+                      <Switch
+                        checked={settings.segmentShowCompletedStripes}
+                        onCheckedChange={(checked) =>
+                          setSettings((p) => ({
+                            ...p,
+                            segmentShowCompletedStripes: checked,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Mobile Zoom Level</Label>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant={
+                          settings.mobileZoomLevel === "compact"
+                            ? "default"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            mobileZoomLevel: "compact",
+                          }))
+                        }
+                      >
+                        Compact
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={
+                          settings.mobileZoomLevel === "normal"
+                            ? "default"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            mobileZoomLevel: "normal",
+                          }))
+                        }
+                      >
+                        Normal
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={
+                          settings.mobileZoomLevel === "large"
+                            ? "default"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            mobileZoomLevel: "large",
+                          }))
+                        }
+                      >
+                        Large
+                      </Button>
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      Adjust interface size for better mobile experience
+                    </p>
+                  </div></div></details>
+                <details className="ts-setting-group"><summary><span><strong>Timing & allocation</strong><small>Overtime, end time, unused time</small></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body space-y-3">                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
+                    <Label htmlFor="vault-prediction-mode">
+                      Time Vault and Predicted End
+                    </Label>
+                    <select
+                      id="vault-prediction-mode"
+                      value={settings.vaultPredictionMode || "linked"}
+                      onChange={(event) =>
+                        setSettings((previous) => ({
+                          ...previous,
+                          vaultPredictionMode: event.target.value,
+                        }))
+                      }
+                      className="mt-2 min-h-11 w-full rounded-lg border border-blue-200 bg-white px-3 text-sm"
+                    >
+                      <option value="linked">
+                        Linked · task allocation controls the end
+                      </option>
+                      <option value="independent">
+                        Independent · preserve task + Vault schedule
+                        (recommended)
+                      </option>
+                    </select>
+                    <p className="mt-2 text-xs text-slate-600">
+                      Independent keeps Predicted End stable when time moves
+                      between a task and the Vault. It never rewrites
+                      allocations or history.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Overtime Behavior</Label>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant={
+                          settings.overtimeType === "none"
+                            ? "default"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            overtimeType: "none",
+                          }))
+                        }
+                      >
+                        Off
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={
+                          settings.overtimeType === "postpone"
+                            ? "default"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            overtimeType: "postpone",
+                          }))
+                        }
+                      >
+                        Postpone
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={
+                          settings.overtimeType === "drain"
+                            ? "default"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            overtimeType: "drain",
+                          }))
+                        }
+                      >
+                        Drain
+                      </Button>
+                    </div>
+                    {settings.overtimeType === "drain" && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                        <div className="mb-1 text-xs font-medium text-slate-600">
+                          Drain donors
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button
+                            size="sm"
+                            variant={
+                              settings.overtimeDrainStrategy === "proportional"
+                                ? "default"
+                                : "outline"
+                            }
+                            onClick={() =>
+                              setSettings((current) => ({
+                                ...current,
+                                overtimeDrainStrategy: "proportional",
+                              }))
+                            }
+                          >
+                            All proportionally
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={
+                              settings.overtimeDrainStrategy === "next"
+                                ? "default"
+                                : "outline"
+                            }
+                            onClick={() =>
+                              setSettings((current) => ({
+                                ...current,
+                                overtimeDrainStrategy: "next",
+                              }))
+                            }
+                          >
+                            Next in order
+                          </Button>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Starred activities are always protected. Lock only
+                          affects manual allocation editing.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                    <div>
+                      <Label htmlFor="early-completion-policy">
+                        Early completion
+                      </Label>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Choose where unused countdown time goes when a task is
+                        marked complete.
+                      </p>
+                    </div>
+                    <select
+                      id="early-completion-policy"
+                      className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
+                      value={settings.earlyCompletionPolicy}
+                      onChange={(event) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          earlyCompletionPolicy: event.target.value,
+                          earlyCompletionTargetId:
+                            event.target.value === "target"
+                              ? prev.earlyCompletionTargetId
+                              : "",
+                        }))
+                      }
+                    >
+                      <option value="vault">Send unused time to vault</option>
+                      <option value="target">
+                        Add it to one task (keep session end)
+                      </option>
+                      <option value="distribute">
+                        Distribute it across remaining tasks (keep session end)
+                      </option>
+                    </select>
+                    {settings.earlyCompletionPolicy === "target" && (
+                      <select
+                        className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm"
+                        value={settings.earlyCompletionTargetId}
+                        onChange={(event) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            earlyCompletionTargetId: event.target.value,
+                          }))
+                        }
+                      >
+                        <option value="">Choose a target task</option>
+                        {activities
+                          .filter(
+                            (activity) =>
+                              !activity.isCompleted && !activity.countUp,
+                          )
+                          .map((activity) => (
+                            <option key={activity.id} value={activity.id}>
+                              {activity.name}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                  </div></div></details>
+                <details className="ts-setting-group"><summary><span><strong>Flow & rewards</strong><small>Free Flow, Flowmodoro, rest bank</small></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body space-y-3">                  <div className="space-y-3 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
                     <div>
                       <Label className="font-semibold text-violet-900">
                         Free Flow rewards
@@ -17734,7 +17674,6 @@ export default function App() {
                       bonus to the normal work-time reward.
                     </p>
                   </div>
-                  <Separator />
                   {/* Flowmodoro Enhancements */}
                   <div className="space-y-2">
                     <Label className="font-semibold">Flowmodoro</Label>
@@ -17809,123 +17748,6 @@ export default function App() {
                       </Button>
                     </div>
                   </div>
-                  <Separator />
-                  {/* Segment Visualization */}
-                  <div className="space-y-2">
-                    <Label className="font-semibold">
-                      Segment Visualization
-                    </Label>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm">Highlight current segment</span>
-                      <div className="flex gap-1">
-                        {["pulse", "bracket", "none"].map((opt) => (
-                          <Button
-                            key={opt}
-                            size="sm"
-                            variant={
-                              settings.segmentHighlightStyle === opt
-                                ? "default"
-                                : "outline"
-                            }
-                            onClick={() =>
-                              setSettings((p) => ({
-                                ...p,
-                                segmentHighlightStyle: opt,
-                              }))
-                            }
-                          >
-                            {opt}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm">Completed segment stripes</span>
-                      <Switch
-                        checked={settings.segmentShowCompletedStripes}
-                        onCheckedChange={(checked) =>
-                          setSettings((p) => ({
-                            ...p,
-                            segmentShowCompletedStripes: checked,
-                          }))
-                        }
-                      />
-                    </div>
-                  </div>
-                  <Separator />
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="drag-placeholders">
-                      Show drag placeholders
-                    </Label>
-                    <Switch
-                      id="drag-placeholders"
-                      checked={settings.showDragPlaceholders}
-                      onCheckedChange={(checked) =>
-                        setSettings((p) => ({
-                          ...p,
-                          showDragPlaceholders: checked,
-                        }))
-                      }
-                    />
-                  </div>
-                  <Separator />
-                  <div className="space-y-2">
-                    <Label>Mobile Zoom Level</Label>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant={
-                          settings.mobileZoomLevel === "compact"
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            mobileZoomLevel: "compact",
-                          }))
-                        }
-                      >
-                        Compact
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={
-                          settings.mobileZoomLevel === "normal"
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            mobileZoomLevel: "normal",
-                          }))
-                        }
-                      >
-                        Normal
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={
-                          settings.mobileZoomLevel === "large"
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            mobileZoomLevel: "large",
-                          }))
-                        }
-                      >
-                        Large
-                      </Button>
-                    </div>
-                    <p className="text-xs text-gray-500">
-                      Adjust interface size for better mobile experience
-                    </p>
-                  </div>
-                  <Separator />
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
@@ -18597,9 +18419,8 @@ export default function App() {
                         </div>
                       </div>
                     )}
-                  </div>
-                  <Separator />
-                  <div className="space-y-4">
+                  </div></div></details>
+                <details className="ts-setting-group"><summary><span><strong>Daily mode</strong><small>Daily planning, scheduled views</small></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body space-y-3">                  <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
                         <Label className="text-base font-semibold text-green-700">
@@ -18755,9 +18576,77 @@ export default function App() {
                         />
                       </div>
                     </div>
+                  </div></div></details>
+                <details className="ts-setting-group"><summary><span><strong>Behavior & storage</strong><small>Prompts, gestures, local data</small></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body space-y-3">                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <Label>Decision checkpoint</Label>
+                    <p className="mt-1 text-xs text-slate-600">
+                      The manual Choose next action is always available while
+                      idle.
+                    </p>
+                    <label className="mt-2 flex min-h-11 items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.promptAfterActivity)}
+                        onChange={(event) =>
+                          setSettings((previous) => ({
+                            ...previous,
+                            promptAfterActivity: event.target.checked,
+                          }))
+                        }
+                      />
+                      Prompt after an activity stops
+                    </label>
+                    <label className="flex min-h-11 items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.promptWhenReturningIdle)}
+                        onChange={(event) =>
+                          setSettings((previous) => ({
+                            ...previous,
+                            promptWhenReturningIdle: event.target.checked,
+                          }))
+                        }
+                      />
+                      Prompt when returning idle after 15 minutes
+                    </label>
                   </div>
-                </CardContent>
-              </Card>
+                  {navigator.storage?.persist && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3">
+                      <div>
+                        <Label>Keep TimeSlice data on this device</Label>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Requests protected IndexedDB storage for installed PWA
+                          use.
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void requestPersistentStorage()}
+                      >
+                        {storagePersistent === true
+                          ? "Storage protected"
+                          : "Protect storage"}
+                      </Button>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="drag-placeholders">
+                      Show drag placeholders
+                    </Label>
+                    <Switch
+                      id="drag-placeholders"
+                      checked={settings.showDragPlaceholders}
+                      onCheckedChange={(checked) =>
+                        setSettings((p) => ({
+                          ...p,
+                          showDragPlaceholders: checked,
+                        }))
+                      }
+                    />
+                  </div></div></details>
+                </div>
+              </section>
             )}
 
             <div className="space-y-4">
@@ -18766,7 +18655,7 @@ export default function App() {
                 <div
                   role="tablist"
                   aria-label="TimeSlice mode"
-                  className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
+                  className="ts-mode-tabs"
                 >
                   <Button
                     size="sm"
@@ -18813,8 +18702,7 @@ export default function App() {
                     aria-label="Flowmodoro"
                     aria-selected={currentMode === "flowmodoro"}
                   >
-                    <span className="hidden sm:inline">🌟 Flowmodoro</span>
-                    <span className="sm:hidden">🌟 Flow</span>
+                    <span>Flowmodoro</span>
                   </Button>
                 </div>
               </div>
@@ -19974,7 +19862,96 @@ export default function App() {
 
             {currentMode === "session" && (
               <>
-                <div
+
+
+                <div className="space-y-4">
+                  {durationType === "duration" ? (
+                    <div className="grid grid-cols-2 gap-4 sm:flex sm:flex-wrap sm:items-center sm:gap-6">
+                      <div className="flex items-center space-x-2">
+                        <Label htmlFor="hours" className="text-sm font-medium">
+                          Hours:
+                        </Label>
+                        <Input
+                          id="hours"
+                          type="number"
+                          min="0"
+                          max="12"
+                          value={totalHours}
+                          onChange={(e) => {
+                            if (!isTimerActive) setSessionPlanFrozen(false);
+                            const value = e.target.value;
+                            // Allow empty string during editing
+                            if (value === "") {
+                              setTotalHours(0);
+                            } else {
+                              setTotalHours(Number.parseInt(value) || 0);
+                            }
+                          }}
+                          onBlur={(e) => {
+                            // Ensure valid value on blur
+                            const value = Number.parseInt(e.target.value) || 0;
+                            setTotalHours(Math.max(0, Math.min(12, value)));
+                          }}
+                          className="w-20 h-9 text-sm"
+                        />
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Label
+                          htmlFor="minutes"
+                          className="text-sm font-medium"
+                        >
+                          Minutes:
+                        </Label>
+                        <Input
+                          id="minutes"
+                          type="number"
+                          min="0"
+                          max="59"
+                          value={totalMinutes}
+                          onChange={(e) => {
+                            if (!isTimerActive) setSessionPlanFrozen(false);
+                            const value = e.target.value;
+                            // Allow empty string during editing
+                            if (value === "") {
+                              setTotalMinutes(0);
+                            } else {
+                              setTotalMinutes(Number.parseInt(value) || 0);
+                            }
+                          }}
+                          onBlur={(e) => {
+                            // Ensure valid value on blur
+                            const value = Number.parseInt(e.target.value) || 0;
+                            setTotalMinutes(Math.max(0, Math.min(59, value)));
+                          }}
+                          className="w-20 h-9 text-sm"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center space-x-2">
+                      <Label htmlFor="end-time" className="text-sm font-medium">
+                        End Time:
+                      </Label>
+                      <Input
+                        id="end-time"
+                        type="time"
+                        value={endTime}
+                        onChange={(e) => {
+                          if (!isTimerActive) setSessionPlanFrozen(false);
+                          setEndTime(e.target.value);
+                        }}
+                        className="w-32 h-9 text-sm"
+                      />
+                    </div>
+                  )}
+                  <div className="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">
+                    Total session:{" "}
+                    <span className="font-semibold">
+                      {formatMinutesHM(totalSessionMinutes)}
+                    </span>{" "}
+                    ({totalSessionMinutes} min)
+                  </div>
+                <details className="ts-setting-group ts-optional" open={rewardBank.scheduledSeconds>0||undefined}><summary><span><strong>Reward Rest</strong><small>{formatTime(rewardBank.availableSeconds)} available · {formatTime(rewardBank.scheduledSeconds)} scheduled</small></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body">                <div
                   className="rounded-lg border border-violet-200 bg-violet-50 p-3"
                   data-testid="banked-rest-activity"
                 >
@@ -20097,95 +20074,7 @@ export default function App() {
                       Auto-fill is on for Session setup.
                     </div>
                   )}
-                </div>
-
-                <div className="space-y-4">
-                  {durationType === "duration" ? (
-                    <div className="grid grid-cols-2 gap-4 sm:flex sm:flex-wrap sm:items-center sm:gap-6">
-                      <div className="flex items-center space-x-2">
-                        <Label htmlFor="hours" className="text-sm font-medium">
-                          Hours:
-                        </Label>
-                        <Input
-                          id="hours"
-                          type="number"
-                          min="0"
-                          max="12"
-                          value={totalHours}
-                          onChange={(e) => {
-                            if (!isTimerActive) setSessionPlanFrozen(false);
-                            const value = e.target.value;
-                            // Allow empty string during editing
-                            if (value === "") {
-                              setTotalHours(0);
-                            } else {
-                              setTotalHours(Number.parseInt(value) || 0);
-                            }
-                          }}
-                          onBlur={(e) => {
-                            // Ensure valid value on blur
-                            const value = Number.parseInt(e.target.value) || 0;
-                            setTotalHours(Math.max(0, Math.min(12, value)));
-                          }}
-                          className="w-20 h-9 text-sm"
-                        />
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <Label
-                          htmlFor="minutes"
-                          className="text-sm font-medium"
-                        >
-                          Minutes:
-                        </Label>
-                        <Input
-                          id="minutes"
-                          type="number"
-                          min="0"
-                          max="59"
-                          value={totalMinutes}
-                          onChange={(e) => {
-                            if (!isTimerActive) setSessionPlanFrozen(false);
-                            const value = e.target.value;
-                            // Allow empty string during editing
-                            if (value === "") {
-                              setTotalMinutes(0);
-                            } else {
-                              setTotalMinutes(Number.parseInt(value) || 0);
-                            }
-                          }}
-                          onBlur={(e) => {
-                            // Ensure valid value on blur
-                            const value = Number.parseInt(e.target.value) || 0;
-                            setTotalMinutes(Math.max(0, Math.min(59, value)));
-                          }}
-                          className="w-20 h-9 text-sm"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center space-x-2">
-                      <Label htmlFor="end-time" className="text-sm font-medium">
-                        End Time:
-                      </Label>
-                      <Input
-                        id="end-time"
-                        type="time"
-                        value={endTime}
-                        onChange={(e) => {
-                          if (!isTimerActive) setSessionPlanFrozen(false);
-                          setEndTime(e.target.value);
-                        }}
-                        className="w-32 h-9 text-sm"
-                      />
-                    </div>
-                  )}
-                  <div className="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">
-                    Total session:{" "}
-                    <span className="font-semibold">
-                      {formatMinutesHM(totalSessionMinutes)}
-                    </span>{" "}
-                    ({totalSessionMinutes} min)
-                  </div>
+                </div></div></details>
                   <div className="rounded-xl border border-violet-200 bg-violet-50 p-3">
                     <label className="flex min-h-11 items-center justify-between gap-3">
                       <span>
@@ -20525,7 +20414,7 @@ export default function App() {
                       </Button>
                     </div>
                   </div>
-                  <TagSectionBoundary
+<details className="ts-setting-group ts-optional"><summary><span><strong>Tag balance &amp; analysis</strong></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body">                  <TagSectionBoundary
                     resetKey={`session-setup-ratios:${settings.tagRatioMetric}:${settings.tagMatchMode}:${settings.tagChartView}`}
                     onReset={() => setSessionTagSelection([])}
                   >
@@ -20564,14 +20453,14 @@ export default function App() {
                         }))
                       }
                     />
-                  </TagSectionBoundary>
+                  </TagSectionBoundary></div></details>
                   <div className="space-y-3">
                     {activities
                       .filter((activity) => !activity.isRewardRest)
                       .map((activity) => (
                         <div
                           key={activity.id}
-                          className={`border rounded-lg bg-white p-3 ${activity.parentActivityId ? "ml-5 border-l-4" : ""}`}
+                          className={`ts-plan-activity border rounded-lg bg-white p-3 ${activity.parentActivityId ? "ml-5 border-l-4" : ""}`}
                           data-testid={`session-activity-${activity.id}`}
                           data-parent-activity-id={activity.parentActivityId}
                         >
@@ -20869,28 +20758,21 @@ export default function App() {
                   </Button>
                 </div>
 
-                <div className="flex justify-center pt-6">
-                  <Button
-                    size="lg"
-                    onClick={startSession}
-                    disabled={
-                      Math.abs(totalPercentage - 100) > 0.1 ||
-                      (sessionRewardEnabled &&
-                        (!sessionRewardDraftFeasibility.feasible ||
-                          rewardBank.scheduledSeconds > 0))
-                    }
-                    className="w-full sm:w-auto px-8 py-4 text-lg h-12"
-                  >
-                    <Icon name="play" className="h-6 w-6 mr-3" />
-                    Start Session
-                  </Button>
-                </div>
+                <div className="ts-start-actions">
+                  <div className="ts-start-summary"><span>Session plan</span><strong>{formatMinutesHM(totalSessionMinutes)}</strong><small>{activities.filter(a=>!a.isRewardRest).length} activities · {Math.round(totalPercentage)}% allocated</small></div>
+                  <Button size="lg" onClick={startSession} aria-label="Start Session" disabled={Math.abs(totalPercentage - 100) > 0.1 || (sessionRewardEnabled && (!sessionRewardDraftFeasibility.feasible || rewardBank.scheduledSeconds > 0))} className="ts-main-action"><Icon name="play" className="h-5 w-5 mr-2"/>Start on phone</Button>
+                  {!isTimerActive && !sessionPlanFrozen && currentMode==="session" && currentPage==="timer" && controller.isController && !sessionRewardEnabled && !activities.some(a=>a.isRewardRest) && !activeDailyActivity && !freeFlowActive && !flowmodoroState.isOnBreak && (
+                    <Button variant="outline" className="ts-shared-action" disabled={!activities.length || (Math.abs(totalPercentage-100)>0.1 && activities.some(a=>!a.countUp))} onClick={()=>toggleCloudMode(true)}>Shared session · phone + watch</Button>
+                  )}
+                  <details className="ts-setting-group ts-local-send"><summary><span><strong>Watch-only plan</strong><small>Send allocation without shared control</small></span><span aria-hidden="true">›</span></summary><div className="ts-setting-body">
                 <WatchSendButton
                   activities={activities}
                   totalMinutes={totalSessionMinutes}
                   settings={settings}
                   disabledReason={sessionPlanFrozen ? "Start a fresh session before sending it to the watch." : sessionRewardEnabled || activities.some(a => a.isRewardRest) ? "Reward Rest goals are not yet supported on the watch." : Math.abs(totalPercentage - 100) > 0.1 && activities.some(a => !a.countUp) ? "Allocate 100% of the session first." : undefined}
                 />
+                  </div></details>
+                </div>
               </>
             )}
           </CardContent>
@@ -20899,7 +20781,7 @@ export default function App() {
     );
 
   return (
-    <div className="min-h-screen bg-gray-50 p-2 sm:p-4 font-sans">
+    <div className={"ts-app min-h-screen p-2 sm:p-4 font-sans "+(phoneAppearance==="dark"?"ts-night":"ts-day")}>
       {!controller.isController && (
         <div
           className="mx-auto mb-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
@@ -20926,19 +20808,12 @@ export default function App() {
         }
         aria-disabled={!controller.isController}
       >
-        {currentMode==="session" && controller.isController && <WatchDisplayPanel />}
-        {cloudMode && !isTimerActive && currentMode==="session" && controller.isController ? (
-          <CloudSessionPanel activities={activities} totalMinutes={totalSessionMinutes} settings={settings}
-            onExit={()=>toggleCloudMode(false)} onReport={()=>void listSessionReports().then(setSessionHistory)}
-            renderRing={(s,overall,onSelect)=>{const current=s.activities[s.index];const progress=current?.plannedSeconds?Math.max(0,Math.min(100,(current.plannedSeconds-Math.max(0,current.timeRemaining))/current.plannedSeconds*100)):0;return <CircularProgress activities={s.activities} style={s.options.visual?.style||"segmented"} totalProgress={overall} activityProgress={progress} activityColor={current?.color} totalSessionMinutes={s.plan.reduce((n,a)=>n+a.plannedSeconds,0)/60} currentActivityIndex={s.index} running={s.status==="running"} showAllocationRing={s.options.visual?.showAllocation} settings={{...settings,circleShowHUD:s.options.visual?.showHUD!==false,circleShowActivityRing:s.options.visual?.showActivityRing!==false,circleShowOuterRing:s.options.visual?.showOuterRing!==false,circleShowPercent:s.options.visual?.showCenterPercent!==false,circleCenterEffect:s.options.visual?.centerEffect||"none",circleCenterSource:s.options.visual?.centerSource||"activity",circleShowLabels:s.options.visual?.showSegmentLabels===true,circleTapSelect:s.options.visual?.tapSelectSegments===true,progressAggregationMode:s.options.visual?.aggregation||"activity"}} onSelectActivity={onSelect}/>;}}
-          />
-        ):<>
-          {!isTimerActive && !sessionPlanFrozen && currentMode==="session" && currentPage==="timer" && controller.isController && !sessionRewardEnabled && !activities.some(a=>a.isRewardRest) && !activeDailyActivity && !freeFlowActive && !flowmodoroState.isOnBreak && (
-            <div className="mx-auto mb-2 flex max-w-2xl items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
-              <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 font-semibold" onClick={()=>toggleCloudMode(true)}>Shared session · screen-off sync</button>
-              <span className="text-xs text-slate-500">One shared clock · both devices can control it</span>
-            </div>
-          )}
+        {currentMode==="session" && controller.isController && (
+          <details className="ts-device-stack">
+            <summary><span>Devices &amp; sync<small>Checklist link · watch connection · display</small></span><span aria-hidden="true">›</span></summary>
+            <div className="ts-device-content">
+              <WatchDisplayPanel />
+              {!(cloudMode && !isTimerActive) && <>
         <ChecklistLinkPanel
           activities={activities}
           setActivities={setActivities}
@@ -20966,7 +20841,16 @@ export default function App() {
           complete={handleCompleteActivity}
           selectActivity={selectSessionActivityById}
         />
-
+              </>}
+            </div>
+          </details>
+        )}
+        {cloudMode && !isTimerActive && currentMode==="session" && controller.isController ? (
+          <CloudSessionPanel activities={activities} totalMinutes={totalSessionMinutes} settings={settings}
+            onExit={()=>toggleCloudMode(false)} onReport={()=>void listSessionReports().then(setSessionHistory)}
+            renderRing={(s,overall,onSelect)=>{const current=s.activities[s.index];const progress=current?.plannedSeconds?Math.max(0,Math.min(100,(current.plannedSeconds-Math.max(0,current.timeRemaining))/current.plannedSeconds*100)):0;return <CircularProgress activities={s.activities} style={s.options.visual?.style||"segmented"} totalProgress={overall} activityProgress={progress} activityColor={current?.color} totalSessionMinutes={s.plan.reduce((n,a)=>n+a.plannedSeconds,0)/60} currentActivityIndex={s.index} running={s.status==="running"} showAllocationRing={s.options.visual?.showAllocation} settings={{...settings,circleShowHUD:s.options.visual?.showHUD!==false,circleShowActivityRing:s.options.visual?.showActivityRing!==false,circleShowOuterRing:s.options.visual?.showOuterRing!==false,circleShowPercent:s.options.visual?.showCenterPercent!==false,circleCenterEffect:s.options.visual?.centerEffect||"none",circleCenterSource:s.options.visual?.centerSource||"activity",circleShowLabels:s.options.visual?.showSegmentLabels===true,circleTapSelect:s.options.visual?.tapSelectSegments===true,progressAggregationMode:s.options.visual?.aggregation||"activity"}} onSelectActivity={onSelect}/>;}}
+          />
+        ):<>
         {mainContent}
         </>}
 

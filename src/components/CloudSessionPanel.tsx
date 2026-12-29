@@ -108,7 +108,7 @@ export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onRep
   const lastTap=useRef(0);
   const cycle=()=>{if(!projected)return;for(let i=1;i<projected.activities.length;i++){const a=projected.activities[(projected.index+i)%projected.activities.length];if(!a.isCompleted&&!a.ownTimerCompleted){void mutate("select",a.id);return;}}};
   const btn="rounded-xl border border-slate-600 px-4 py-3 text-sm font-semibold disabled:opacity-40";
-  return <section className="mx-auto max-w-2xl rounded-2xl border border-slate-700 bg-slate-950 p-4 text-slate-100 shadow-xl">
+  return <section className="ts-cloud-panel mx-auto max-w-2xl p-4 text-slate-100 shadow-xl">
     <div className="flex items-center justify-between gap-2"><h2 className="text-xl font-bold">TimeSlice · Shared</h2><span className={"rounded-full px-3 py-1 text-xs font-semibold "+(connected?"bg-emerald-950 text-emerald-300":"bg-amber-950 text-amber-300")}>{connected?"Cloud online":"Offline estimate"}</span></div>
     {error&&<p role="status" className="mt-2 text-sm text-amber-300">{error}</p>}
     {!key?<button className={btn+" mt-3"} onClick={connect} disabled={busy}>Connect existing watch</button>:null}
@@ -118,25 +118,26 @@ export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onRep
       <button className={btn+" bg-cyan-300 text-slate-950"} disabled={buttonBusy||!remote||!key||!activities.length} onClick={()=>mutate("create")}>Start shared session</button>
       <button className={btn+" ml-2"} disabled={busy} onClick={onExit}>Back</button>
     </div>:<>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {projected.status!=="finished"?<>
-          <button className={btn} disabled={buttonBusy} onClick={()=>mutate(projected.status==="paused"?"resume":"pause")}>{projected.status==="paused"?"Resume":"Pause"}</button>
-          <button className={btn+" bg-emerald-900 text-emerald-200"} disabled={buttonBusy||!active||active.isCompleted||projected.activities.some(a=>a.parentActivityId===active.id&&!a.isCompleted)} onClick={()=>mutate("complete",active.id)}>✓ Complete task</button>
-          <button className={btn} disabled={buttonBusy||!nextActivity} onClick={()=>mutate("select",nextActivity.id)}>Next slice ›</button>
-          <button className={btn} disabled={buttonBusy} onClick={()=>{if(window.confirm("End the shared session and save its progress?"))mutate("end");}}>End session</button>
-        </>:<button className={btn+" bg-emerald-200 text-slate-950"} disabled={buttonBusy} onClick={()=>mutate("archive")}>Save session & return</button>}
-      </div>
-      <div style={{touchAction:settings.sessionDoubleTapCycle?"manipulation":"auto"}} onPointerUp={event=>{if(!settings.sessionDoubleTapCycle||projected.status==="finished"||event.target.closest?.("[data-segment-hit],button"))return;const t=Date.now();if(t-lastTap.current<350){lastTap.current=0;cycle();}else lastTap.current=t;}}>
+      <div className="ts-cloud-hero" style={{touchAction:settings.sessionDoubleTapCycle?"manipulation":"auto"}} onPointerUp={event=>{if(!settings.sessionDoubleTapCycle||projected.status==="finished"||event.target.closest?.("[data-segment-hit],button"))return;const t=Date.now();if(t-lastTap.current<350){lastTap.current=0;cycle();}else lastTap.current=t;}}>
+        <div className="ts-cloud-state">{projected.status==="finished"?"Finished":projected.status==="paused"?"Paused":"Working"} · {Math.min(projected.index+1,projected.activities.length)}/{projected.activities.length}</div>
+        <h3>{projected.status==="finished"?"Session finished":active?.name}</h3>
         {renderRing(projected,engine.overall(projected),id=>mutate("select",id))}
-        <div className="text-center py-2">
-          <h3 className="font-bold text-xl">{projected.status==="finished"?"Session finished":active?.name}</h3>
-          <div className="text-5xl font-mono font-bold my-2">{fmt(active?.timeRemaining)}</div>
-          <div className="text-sm text-slate-300">{active?.countUp?"Elapsed":"Activity remaining"}{nextActivity?" · Next: "+nextActivity.name:""}</div>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-sm"><div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{fmt(remaining)}</strong><span className="text-slate-400">Plan left</span></div><div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{fmt(planned)}</strong><span className="text-slate-400">Allocated</span></div><div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg text-emerald-300">{fmt(projected.vault)}</strong><span className="text-slate-400">Time Vault</span></div></div>
-        </div>
+        <div className="ts-cloud-clock" aria-label="Current activity time">{fmt(active?.timeRemaining)}</div>
+        <div className="text-xs text-slate-300">{active?.countUp?"Elapsed":"Activity remaining"}</div>
+        {nextActivity&&projected.status!=="finished"&&<div className="ts-cloud-next">Next · {nextActivity.name}</div>}
       </div>
-      <div className="mt-3 space-y-1">
-        {projected.activities.map(a=><button key={a.id} className={"w-full flex items-center justify-between rounded-md border p-2 text-sm "+(a.id===active?.id?"bg-slate-800 border-cyan-400":"border-slate-800")} onClick={()=>mutate("select",a.id)} disabled={buttonBusy||a.isCompleted||a.ownTimerCompleted||projected.status==="finished"}><span className="flex items-center gap-2"><span className="w-3 h-3 rounded-full" style={{background:a.color}}/>{a.name}</span><span className="text-right tabular-nums"><span className="block">{a.isCompleted?"Slice ended":fmt(a.timeRemaining)}</span><small className="text-slate-400">{a.countUp?"Count up":fmt(a.plannedSeconds)+" planned"}</small></span></button>)}
+      <div className="ts-cloud-buttons">
+        {projected.status!=="finished"?<>
+          <button className={btn+" ts-cloud-pause"} disabled={buttonBusy} onClick={()=>mutate(projected.status==="paused"?"resume":"pause")}>{projected.status==="paused"?"Resume":"Pause"}</button>
+          <button className={btn+" ts-cloud-complete"} disabled={buttonBusy||!active||active.isCompleted||projected.activities.some(a=>a.parentActivityId===active.id&&!a.isCompleted)} onClick={()=>mutate("complete",active.id)}>✓ Complete task</button>
+          <button className="ts-cloud-secondary disabled:opacity-40" disabled={buttonBusy||!nextActivity} onClick={()=>mutate("select",nextActivity.id)}>Next slice ›</button>
+          <button className="ts-cloud-secondary disabled:opacity-40" disabled={buttonBusy} onClick={()=>{if(window.confirm("End the shared session and save its progress?"))mutate("end");}}>End session</button>
+        </>:<button className={btn+" bg-emerald-200 text-slate-950 col-span-2"} disabled={buttonBusy} onClick={()=>mutate("archive")}>Save session & return</button>}
+      </div>
+      <div className="ts-cloud-metrics"><div><strong>{fmt(remaining)}</strong><span>Plan left</span></div><div><strong>{fmt(planned)}</strong><span>Allocated</span></div><div><strong className="text-emerald-300">{fmt(projected.vault)}</strong><span>Time Vault</span></div></div>
+      <h3 className="text-sm font-bold mt-4 mb-2">Activities</h3>
+      <div className="space-y-2">
+        {projected.activities.map(a=><button key={a.id} className={"ts-cloud-activity "+(a.id===active?.id?"current ":"")+(a.isCompleted||a.ownTimerCompleted?"ended":"")} onClick={()=>mutate("select",a.id)} disabled={buttonBusy||a.id===active?.id||a.isCompleted||a.ownTimerCompleted||projected.status==="finished"} aria-current={a.id===active?.id?"true":undefined}><span><i style={{background:a.color}}/><span>{a.name}</span></span><span>{a.isCompleted||a.ownTimerCompleted?"Slice ended":fmt(a.timeRemaining)}<small>{a.countUp?"Count up":fmt(a.plannedSeconds)+" planned"}</small></span></button>)}
       </div>
       <p className="text-xs text-slate-300 mt-3" role="status">{linkedCount?(pendingCount?pendingCount+" Checklist completions pending":checkStatus||linkedCount+" Checklist tasks linked"):"Time allocations are independent of Checklist."}</p>
       <p className="text-xs text-slate-400 mt-2">{connected?"Safe to lock your phone. The session runs from shared timestamps.":"Timer is estimated offline; controls reconnect before saving changes."}</p>
