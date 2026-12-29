@@ -27,7 +27,9 @@ export function withExplicitChecklistCompletion(raw,next,action,id,engine,t) {
   if(!linked||!after||!after.isCompleted)return next;
   var ids=checklistPending(next);
   if(ids.indexOf(linked)===-1)ids.push(linked);
-  return Object.assign({},next,{checklistPending:ids});
+  var completed=Array.isArray(next.historyCompletions)?next.historyCompletions.slice():[];
+  if(!completed.some(function(e){return e.taskId===linked&&e.activityId===id;}))completed.push({taskId:linked,activityId:id,at:Math.round(t)});
+  return Object.assign({},next,{checklistPending:ids,historyCompletions:completed});
 }
 // Incoming checks are applied only to the current linked activity. A task whose
 // allocation merely expired is NOT marked done by the clock.
