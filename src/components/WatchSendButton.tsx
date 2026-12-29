@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { allocateSessionSeconds } from "../lib/session";
+import { linkedChecklistToken, sharedChecklistKey, checklistTaskId } from "../lib/checklistCloudBridge";
 import { displayActivityColor } from "../domain/activityColor";
 
 const API = "https://kpqwkrxntneysggrpdwv.supabase.co/rest/v1/rpc/timeslice_watch_";
@@ -11,7 +12,7 @@ const normalizeKey = (value: string) => String(value || "").replace(/[\s-]/g, ""
 const validKey = (value: string) => /^[A-Z2-7]{20}$/.test(value);
 
 export function loadKey() {
-  try { return normalizeKey(JSON.parse(localStorage.getItem(PAIR_KEY) || '""')); }
+  try { const stored=normalizeKey(JSON.parse(localStorage.getItem(PAIR_KEY) || '""')); return validKey(stored)?stored:sharedChecklistKey(linkedChecklistToken()); }
   catch { return ""; }
 }
 
@@ -46,6 +47,7 @@ export function buildWatchSession(activities: any[], totalMinutes: number, setti
       countUp: Boolean(a.countUp), priority: Boolean(a.priority), isLocked: Boolean(a.isLocked),
       showOnBar: a.showOnBar !== false, manualOnly: Boolean(a.manualOnly),
       parentActivityId: a.parentActivityId || undefined,
+      checklistId: linkedChecklistToken() ? checklistTaskId(a) || undefined : undefined,
       tags: Array.isArray(a.tags) ? a.tags.map(String).slice(0, 20) : [],
     };
   });
@@ -113,13 +115,16 @@ export function connectExistingWatch(): Promise<string> {
 }
 
 export async function rpc(name: string, data: object) {
-  const response = await fetch(API+name, {
+  const abort=new AbortController();const timeout=window.setTimeout(()=>abort.abort(),9000);
+  try { const response = await fetch(API+name, {
+    signal:abort.signal,
     method: "POST",
     headers: { apikey: PUBLIC_KEY, "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
   if (!response.ok) throw new Error("Watch sync error "+response.status);
-  return response.json();
+  return await response.json();
+  } finally {window.clearTimeout(timeout);}
 }
 
 export function WatchSendButton({activities, totalMinutes, settings, disabledReason}: {
@@ -135,7 +140,7 @@ export function WatchSendButton({activities, totalMinutes, settings, disabledRea
     const check=async()=>{
       try {
         const result=await rpc("get",{p_key:key});
-        if(active&&Number(result.received_revision)>=revision){setStatus("Received by watch. Start when ready.");setRevision(0);}
+        if(active&&Number(result.received_revision)>=revision){setStatus("Received on watch · start the watch-local session.");setRevision(0);}
       } catch { /* Wait for the watch to reconnect. */ }
     };
     void check();
@@ -144,28 +149,32 @@ export function WatchSendButton({activities, totalMinutes, settings, disabledRea
   },[revision,key]);
   const send=async(reconnect=false)=>{
     if(disabledReason||busy)return;
+    if(!reconnect&&(()=>{try{return localStorage.getItem("timeslice-live-watch-enabled-v1")==="1";}catch{return false;}})()){setStatus("Turn off Live mirror before sending a watch-only plan, or use Shared session.");return;}
     setBusy(true);setRevision(0);setStatus("Sending…");
     try {
       const session=buildWatchSession(activities,totalMinutes,settings);
-      let destination=key;
+      let destination=key||loadKey();
       if(reconnect||!validKey(destination)){
         setStatus("Connecting through your existing checklist…");
         destination=await connectExistingWatch();
-        try {localStorage.setItem(PAIR_KEY,JSON.stringify(destination));}catch{}
-        setKey(destination);
       }
+      try {localStorage.setItem(PAIR_KEY,JSON.stringify(destination));}catch{}
+      setKey(destination);
+      if(reconnect){setStatus("Watch connection refreshed. Send a local plan or open Shared session.");return;}
+      const shared=await rpc("cloud_get",{p_key:destination});
+      if(shared?.frame&&shared.frame.status!=="archived") throw new Error("A shared session already exists. Continue or save it first.");
+      session.activities.forEach(a=>{a.checklistId=undefined;}); // Local handoffs do not synchronize task completion.
       const result=await rpc("send",{p_key:destination,p_session:session});
       if(!(Number(result.revision)>0))throw new Error("Unexpected sync response.");
-      try{localStorage.setItem("timeslice-live-watch-enabled-v1","1");}catch{}
-      window.dispatchEvent(new CustomEvent("timeslice-watch-live-start",{detail:destination}));
+      
       setRevision(Number(result.revision));
-      setStatus("Sent. Live sync enabled; open TimeSlice on the watch.");
+      setStatus("Plan sent. Open TimeSlice on the watch; start it there. For shared control, use Shared session.");
     } catch(error){setStatus(error instanceof Error?error.message:"Could not send session.");}
     finally{setBusy(false);}
   };
   return <div className="mt-3 space-y-2">
     <button type="button" className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
-      disabled={busy||!!disabledReason} onClick={()=>void send()}>{busy?"Sending…":"Send to Watch"}</button>
+      disabled={busy||!!disabledReason} onClick={()=>void send()}>{busy?"Sending…":"Send plan to watch (local)"}</button>
     {disabledReason&&<p className="text-sm text-amber-700">{disabledReason}</p>}
     {status&&<p role="status" className="text-center text-sm text-slate-700">{status}</p>}
     {validKey(key)&&<button type="button" className="block mx-auto text-xs text-slate-500 underline" disabled={busy||!!disabledReason} onClick={()=>void send(true)}>Reconnect watch</button>}

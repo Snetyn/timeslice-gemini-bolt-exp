@@ -103,7 +103,7 @@ export function WatchLiveSync(props:Props){
           const ack=Number(watch?.received_revision)||0;
           if(firstRevision&&ack>=firstRevision&&ack>lastAckRevision){lastAckRevision=ack;lastAckAt=Date.now();}
         }
-        if(still())setStatus(lastAckAt&&Date.now()-lastAckAt<12000?"Live · watch confirmed":"Waiting for watch · open TimeSlice on watch");
+        if(still())setStatus(lastAckAt&&Date.now()-lastAckAt<12000?"Mirror · watch confirmed":"Waiting for watch · open TimeSlice on watch");
       }catch(e){if(still())setStatus(e instanceof Error?e.message:"Live sync unavailable");}
       finally{running=false;if(still())timer=window.setTimeout(poll,1200);}
     };
@@ -132,9 +132,9 @@ export function WatchLiveSync(props:Props){
   if(!props.allowed&&!enabled)return null;
   return <div className="mx-auto mb-2 flex max-w-2xl flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
     <button type="button" disabled={connecting||(!enabled&&!props.allowed)} onClick={()=>void toggle()} className={enabled?"rounded-lg bg-emerald-100 px-3 py-2 font-semibold text-emerald-800":"rounded-lg border border-slate-300 px-3 py-2 font-semibold text-slate-800"}>
-      {connecting?"Connecting…":enabled?"Live watch: ON":"Live sync to watch"}
+      {connecting?"Connecting…":enabled?"Live mirror: ON":"Live mirror (phone owns timer)"}
     </button>
-    <span role="status" className="text-xs text-slate-600">{!props.allowed&&enabled?"Live paused outside Session mode":status}</span>
+    <span role="status" className="text-xs text-slate-600">{!props.allowed&&enabled?"Mirror paused outside Session mode":status}</span>
     {enabled&&status.includes("Waiting")&&<button type="button" className="text-xs underline text-slate-600" disabled={connecting} onClick={()=>void reconnect()}>Reconnect</button>}
   </div>;
 }

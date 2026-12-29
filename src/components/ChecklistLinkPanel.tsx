@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { sharedChecklistKey } from "../lib/checklistCloudBridge";
 import { handoffId } from "./WatchSendButton";
 
 const BASE = "https://kpqwkrxntneysggrpdwv.supabase.co/rest/v1/rpc/flow_checklist_";
@@ -38,11 +39,14 @@ function connect(): Promise<string> {
   });
 }
 async function rpc(token:string,name:string,data:object={}):Promise<List>{
-  const response=await fetch(BASE+name,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify({...data,p_token:token})});
+  const abort=new AbortController(),timeout=window.setTimeout(()=>abort.abort(),9000);
+  try{
+  const response=await fetch(BASE+name,{signal:abort.signal,method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify({...data,p_token:token})});
   if(!response.ok)throw new Error("Checklist sync failed ("+response.status+").");
   const result=await response.json();
   if(!result||!Array.isArray(result.tasks))throw new Error("No saved checklist found. Open your paired Checklist first.");
   return result;
+  }finally{window.clearTimeout(timeout);}
 }
 const isExtra=(t:Task)=>t.id.startsWith("e87ac0de")&&t.text==="Extra accomplishment";
 const tasks=(l:List)=>l.tasks.filter(t=>!isExtra(t));
@@ -68,13 +72,12 @@ export function makeChecklistPlan(list:List,old:any[],total:number) {
   });
 }
 
-export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[])=>void;totalMinutes:number;active:boolean;frozen:boolean;allowed:boolean;complete:(id:string)=>void}){
+export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[])=>void;totalMinutes:number;currentIndex:number;active:boolean;frozen:boolean;allowed:boolean;complete:(id:string)=>void}){
   const [link,setLink]=useState(restore);
   const [status,setStatus]=useState("");
   const [busy,setBusy]=useState(false);
   const live=useRef(props);live.current=props;
   const current=useRef(link);current.current=link;
-  const previous=useRef<{running:boolean;done:Map<string,boolean>}|null>(null);
   const busyRef=useRef(false);
   const save=(patch:Partial<Link>)=>{
     const next={...current.current,...patch};current.current=next;
@@ -97,21 +100,24 @@ export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[
     if(!live.current.allowed||live.current.active||live.current.frozen)return;
     const token=current.current.token||await connect();
     save({token});
+    // Reuse the already-approved Checklist pairing rather than asking for a second code.
+    const key=sharedChecklistKey(token);if(key){try{const old=JSON.parse(localStorage.getItem("timeslice-checklist-watch-v1")||'""');if(!old)localStorage.setItem("timeslice-checklist-watch-v1",JSON.stringify(key));}catch{}}
     const list=await rpc(token,"get");
     if(live.current.active||live.current.frozen||!live.current.allowed)return;
-    if(live.current.activities.length&&!window.confirm("Load the open Checklist tasks into the current TimeSlice plan? Existing linked activities retain their colors and relative allocations."))return;
+    if(live.current.activities.length&&!window.confirm("Load the open Checklist tasks into the current TimeSlice plan? Existing linked activities retain their colors and relative allocations; the fixed total will be redistributed across the open tasks."))return;
     apply(list);
   });
-  // Save only newly completed linked tasks during a real session, not stale history.
-  const completionSignature=JSON.stringify(props.activities.map(a=>[a.checklistId,Boolean(a.isCompleted)]));
+  // A timed slice expiring is not proof its checklist task was accomplished.
+  // Only an explicit completion (including a watch command) is queued.
   useEffect(()=>{
-    const map=new Map<string,boolean>(props.activities.filter(a=>a.checklistId).map(a=>[String(a.checklistId),Boolean(a.isCompleted)]));
-    const old=previous.current;
-    previous.current={running:props.active||props.frozen,done:map};
-    if(!link.enabled||!props.allowed||!old?.running)return;
-    const ids=[...map].filter(([id,done])=>done&&old.done.get(id)===false).map(([id])=>id);
-    if(ids.length)save({pending:[...new Set([...current.current.pending,...ids])]});
-  },[completionSignature,props.active,props.frozen,props.allowed,link.enabled]);
+    const complete=(event:Event)=>{
+      const p=live.current,id=(event as CustomEvent).detail?.checklistId;
+      if(!current.current.enabled||!current.current.token||!p.allowed||!(p.active||p.frozen)||typeof id!=="string"||!p.activities.some(a=>a.checklistId===id))return;
+      save({pending:[...new Set([...current.current.pending,id])]});
+    };
+    window.addEventListener("timeslice-explicit-completion",complete);
+    return()=>window.removeEventListener("timeslice-explicit-completion",complete);
+  },[]);
   useEffect(()=>{
     if(!link.enabled||!link.token||!props.allowed)return;
     let stopped=false;
@@ -131,7 +137,7 @@ export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[
       if(p.active||p.frozen){
         if(p.active){
           const done=new Set(tasks(list).filter(t=>t.done).map(t=>t.id));
-          const match=p.activities.find(a=>a.checklistId&&!a.isCompleted&&done.has(a.checklistId)&&!p.activities.some(c=>c.parentActivityId===a.id&&!c.isCompleted));
+          const a=p.activities[p.currentIndex];const match=a&&a.checklistId&&!a.isCompleted&&done.has(a.checklistId)&&!p.activities.some(c=>c.parentActivityId===a.id&&!c.isCompleted)?a:null;
           if(match)p.complete(match.id);
         }
         setStatus("Linked · plan changes wait until timer ends");
@@ -139,12 +145,12 @@ export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[
       }
       if(p.activities.some(a=>a.isCompleted)){setStatus("Linked · load a fresh plan when ready");return;}
       if(planSignature(p.activities)!==current.current.plan){setStatus("Local plan edited · publish or reload");return;}
-      if(remoteSignature(list)!==current.current.remote)apply(list);
+      if(remoteSignature(list)!==current.current.remote)setStatus("Checklist changed · load open tasks when you want to revise the timed plan.");
       else setStatus("Linked · checklist up to date");
     },false);
     sync();const interval=window.setInterval(sync,3500);
-    window.addEventListener("focus",sync);
-    return()=>{stopped=true;window.clearInterval(interval);window.removeEventListener("focus",sync);};
+    window.addEventListener("focus",sync);window.addEventListener("online",sync);document.addEventListener("visibilitychange",sync);
+    return()=>{stopped=true;window.clearInterval(interval);window.removeEventListener("focus",sync);window.removeEventListener("online",sync);document.removeEventListener("visibilitychange",sync);};
   },[link.enabled,link.token,props.allowed]);
   const publish=()=>void job(async()=>{
     const p=live.current;
@@ -182,7 +188,7 @@ export function ChecklistLinkPanel(props:{activities:any[];setActivities:(a:any[
   const button="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-40";
   return <section className="mb-3 rounded-xl border border-slate-200 bg-white p-3 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
     <div className="flex flex-wrap items-center gap-2"><button className={button+" font-semibold"} disabled={busy||locked} onClick={link.enabled?()=>{save({enabled:false,plan:"",remote:""});setStatus("Checklist unlinked");}:load}>{link.enabled?"Checklist sync: ON":"Link Checklist"}</button>
-    {link.enabled&&<><button className={button} disabled={busy||locked} onClick={load}>Load checklist</button><button className={button} disabled={busy||locked} onClick={publish}>Publish plan</button></>}
-    </div><p className="mt-1 text-xs opacity-70" aria-live="polite">{status||"Optional shared task list · timer settings stay in TimeSlice"}</p>
+    {link.enabled&&<><button className={button} disabled={busy||locked} onClick={load}>Load open tasks</button><button className={button} disabled={busy||locked} onClick={publish}>Send tasks to Checklist</button></>}
+    <a className="ml-auto text-xs underline" href="https://snetyn.github.io/flow-timer-watch/checklist.html?phone=1" target="_blank" rel="noopener">Open Checklist ↗</a></div><p className="mt-1 text-xs opacity-70" aria-live="polite">{status||"Link open Checklist tasks · assign their durations here"}</p>
   </section>;
 }

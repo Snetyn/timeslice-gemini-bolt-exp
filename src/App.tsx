@@ -15124,6 +15124,12 @@ export default function App() {
     }
     setActivities(reordered);
 
+    // Only an explicit completion is a checklist accomplishment; a timed slice may simply expire.
+    const checklistId = (requestedActivity as (Activity & { checklistId?: string }) | undefined)?.checklistId;
+    if (completedActivity && checklistId && (isTimerActive || sessionPlanFrozen)) {
+      window.dispatchEvent(new CustomEvent("timeslice-explicit-completion", {detail:{checklistId}}));
+    }
+
     if (requestedActivity?.taskOccurrenceId) {
       window.setTimeout(() => {
         void completeTaskOccurrence(
@@ -20930,13 +20936,14 @@ export default function App() {
           {!isTimerActive && !sessionPlanFrozen && currentMode==="session" && currentPage==="timer" && controller.isController && !sessionRewardEnabled && !activities.some(a=>a.isRewardRest) && !activeDailyActivity && !freeFlowActive && !flowmodoroState.isOnBreak && (
             <div className="mx-auto mb-2 flex max-w-2xl items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
               <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 font-semibold" onClick={()=>toggleCloudMode(true)}>Shared session · screen-off sync</button>
-              <span className="text-xs text-slate-500">Phone and watch run independently</span>
+              <span className="text-xs text-slate-500">One shared clock · both devices can control it</span>
             </div>
           )}
         <ChecklistLinkPanel
           activities={activities}
           setActivities={setActivities}
           totalMinutes={totalSessionMinutes}
+          currentIndex={currentActivityIndex}
           active={isTimerActive}
           frozen={sessionPlanFrozen}
           allowed={controller.isController && currentMode === "session" && !flowmodoroState.isOnBreak}

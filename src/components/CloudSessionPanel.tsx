@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {advanceSessionRun} from "../domain/sessionRun";
 import {distributeEarlyCompletion} from "../lib/session";
+import {linkedChecklistToken,sharedChecklistKey,checklistTaskId,checklistPending,withExplicitChecklistCompletion,reconcileChecklistFrame} from "../lib/checklistCloudBridge";
 import {createCloudEngine} from "../lib/cloudSession";
 import {buildWatchSession,connectExistingWatch,handoffId,loadKey,rpc} from "./WatchSendButton";
 import {saveSessionReport} from "../data/timerRepository";
@@ -9,6 +10,11 @@ import {applyActivitySessionTrace} from "../data/activitySessionRepository";
 
 const engine=createCloudEngine(advanceSessionRun,distributeEarlyCompletion);
 const fmt=(n)=>{const s=Math.floor(Math.abs(n||0));return (n<0?"+":"")+String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");};
+const CHECKLIST_API="https://kpqwkrxntneysggrpdwv.supabase.co/rest/v1/rpc/flow_checklist_";
+async function checklistRpc(token,name,data={}){
+  const abort=new AbortController(),timeout=window.setTimeout(()=>abort.abort(),9000);
+  try{const r=await fetch(CHECKLIST_API+name,{method:"POST",headers:{apikey:"sb_publishable_bbGjSflkJlu_-oWvzsZNWQ_ctPGUdow","Content-Type":"application/json"},signal:abort.signal,body:JSON.stringify({...data,p_token:token})});if(!r.ok)throw Error("Checklist sync failed");const list=await r.json();if(!Array.isArray(list?.tasks))throw Error("Checklist unavailable");return list;}finally{window.clearTimeout(timeout);}
+}
 const isCurrent=(r)=>r?.frame&&r.frame.status!=="archived";
 
 export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onReport,renderRing}){
@@ -18,13 +24,39 @@ export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onRep
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [connected,setConnected]=useState(false);
+  const [checkStatus,setCheckStatus]=useState("");
+  const checkRunning=useRef(false),checkAt=useRef(0);
   const current=useRef(null), pending=useRef(false), alive=useRef(true);
+  const syncChecklist=async(r,k)=>{
+    const token=linkedChecklistToken(),frame=r?.frame;
+    if(!frame||frame.status==="archived"||!frame.activities.some(checklistTaskId)||!token||sharedChecklistKey(token)!==k||pending.current||checkRunning.current||Date.now()-checkAt.current<3400)return;
+    checkRunning.current=true;checkAt.current=Date.now();
+    try{
+      let list=await checklistRpc(token,"get");
+      if(!alive.current||linkedChecklistToken()!==token)return;
+      const acknowledged=[];
+      for(const id of checklistPending(frame)){
+        if(!alive.current||linkedChecklistToken()!==token)return;
+        const task=list.tasks.find(t=>t.id===id);
+        if(task&&!task.done)list=await checklistRpc(token,"toggle",{p_id:id,p_done:true});
+        acknowledged.push(id);
+      }
+      if(!alive.current||linkedChecklistToken()!==token||pending.current||current.current?.revision!==r.revision)return;
+      const next=reconcileChecklistFrame(frame,list,acknowledged,engine,Number(r.server_ms));
+      if(next){
+        const result=await rpc("cloud_cas",{p_key:k,p_expected_revision:r.revision,p_frame:next});apply(result);
+        if(!result.accepted){setCheckStatus("Checklist changed · reconciling");return;}
+      }
+      setCheckStatus("Checklist linked · explicit completions synced");
+    }catch(e){if(alive.current)setCheckStatus("Checklist offline · pending checks retained");}
+    finally{checkRunning.current=false;}
+  };
   const apply=(r)=>{if(!alive.current||!r)return;const next={...r,localAt:Date.now()};if(current.current&&(Number(next.revision)<Number(current.current.revision)||Number(next.revision)===Number(current.current.revision)&&Number(next.server_ms)<Number(current.current.server_ms)))return;current.current=next;setRemote(next);setConnected(true);setError("");};
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   useEffect(()=>{
     if(!key)return;
     let closed=false,timer=0,reading=false;
-    async function read(){if(closed||reading)return;reading=true;try{const r=await rpc("cloud_get",{p_key:key});if(!closed)apply(r);}catch(e){if(!closed){setConnected(false);setError("Cloud storage unavailable. Run the shared-session SQL migration first.");}}finally{reading=false;if(!closed)timer=window.setTimeout(read,1800);}}
+    async function read(){if(closed||reading)return;reading=true;try{const r=await rpc("cloud_get",{p_key:key});if(!closed){apply(r);void syncChecklist(r,key);}}catch(e){if(!closed){setConnected(false);setError("Connection unavailable. The shared clock continues from its last timestamp; reconnect to control it.");}}finally{reading=false;if(!closed)timer=window.setTimeout(read,1800);}}
     const refresh=()=>{clearTimeout(timer);void read();};
     void read();window.addEventListener("focus",refresh);window.addEventListener("online",refresh);document.addEventListener("visibilitychange",refresh);
     return()=>{closed=true;clearTimeout(timer);window.removeEventListener("focus",refresh);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh);};
@@ -33,6 +65,11 @@ export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onRep
   async function connect(){try{setBusy(true);const k=await connectExistingWatch();localStorage.setItem("timeslice-checklist-watch-v1",JSON.stringify(k));setKey(k);}catch(e){setError(e.message||"Unable to connect watch.");}finally{setBusy(false);}}
   const projected=isCurrent(remote)?engine.project(remote.frame,Number(remote.server_ms)+Math.max(0,now-remote.localAt)):null;
   const active=projected?.activities[projected.index];
+  const planned=projected?.plan.reduce((sum,a)=>sum+Math.max(0,a.plannedSeconds||0),0)||0;
+  const remaining=projected?.activities.reduce((sum,a)=>sum+(a.countUp||a.isCompleted?0:Math.max(0,a.timeRemaining||0)),0)||0;
+  const nextActivity=projected?[...projected.activities.slice(projected.index+1),...projected.activities.slice(0,projected.index)].find(a=>!a.isCompleted&&!a.ownTimerCompleted&&!a.manualOnly):null;
+  const linkedCount=projected?.activities.filter(checklistTaskId).length||0;
+  const pendingCount=projected?checklistPending(projected).length:0;
   const buttonBusy=busy||!connected;
   async function mutate(action,id){
     if(pending.current||!key)return;
@@ -44,6 +81,7 @@ export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onRep
       if(action==="create"){
         if(isCurrent(latest))throw Error("A shared session is already running. Continue it instead.");
         const payload=buildWatchSession(activities,totalMinutes,settings);
+        const token=linkedChecklistToken();if(!token||sharedChecklistKey(token)!==key)payload.activities.forEach(a=>{a.checklistId=undefined;});
         payload.activities=payload.activities.map(a=>{const original=activities.find(x=>x.id===a.id);return {...a,activityDefinitionId:original?.activityDefinitionId,taskOccurrenceId:original?.taskOccurrenceId,sharedId:original?.sharedId};});
         next=engine.create(handoffId(),payload,t);
       }else{
@@ -54,12 +92,13 @@ export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onRep
         if(action==="archive"){
           const finished=engine.project(frame,t);
           if(finished.status!=="finished")throw Error("End the session before saving.");
+          if(checklistPending(finished).length)throw Error("Checklist completions are pending. Keep the session open until the linked phone or watch syncs, then save.");
           if(frame.status!=="finished"){latest=await rpc("cloud_cas",{p_key:key,p_expected_revision:latest.revision,p_frame:finished});apply(latest);if(!latest.accepted)throw Error("Session changed. Retry saving.");}
           const contexts=finished.plan.map(a=>({activityId:a.id,activityName:a.name,activityColor:a.color,activityDefinitionId:a.activityDefinitionId,taskOccurrenceId:a.taskOccurrenceId,tagIds:a.tags||[],sourceKey:a.sharedId?"shared:"+a.sharedId:"session:"+a.id,source:"session",kind:a.countUp?"count-up":"countdown"}));
           for(let i=0;i<finished.batches.length;i++){const b=finished.batches[i];await applyActivitySessionTrace({sourceTimerId:"cloud:"+finished.id,observedAtMs:b.observedAtMs,elapsedSeconds:b.elapsedSeconds,slices:b.slices,activities:contexts,currentActivity:null,continues:false},"cloud-trace:"+finished.id+":"+i);}
           const report=engine.report(finished);await saveSessionReport(report,finished.endedAt||t,"cloud:"+finished.id);
           next=engine.command(finished,t,"archive");
-        }else next=engine.command(frame,t,action,id);
+        }else {next=engine.command(frame,t,action,id);next=withExplicitChecklistCompletion(frame,next,action,id,engine,t);}
       }
       const result=await rpc("cloud_cas",{p_key:key,p_expected_revision:latest.revision,p_frame:next});apply(result);
       if(!result.accepted)throw Error("The other device changed the session first. Please retry.");
@@ -68,35 +107,39 @@ export function CloudSessionPanel({activities,totalMinutes,settings,onExit,onRep
   }
   const lastTap=useRef(0);
   const cycle=()=>{if(!projected)return;for(let i=1;i<projected.activities.length;i++){const a=projected.activities[(projected.index+i)%projected.activities.length];if(!a.isCompleted&&!a.ownTimerCompleted){void mutate("select",a.id);return;}}};
-  const btn="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-40";
-  return <section className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-4 text-slate-900">
-    <div className="flex items-center justify-between gap-2"><h2 className="text-xl font-bold">Shared TimeSlice</h2><span className="text-xs text-slate-500">{connected?"Cloud connected":"Reconnecting…"}</span></div>
-    {error&&<p role="status" className="mt-2 text-sm text-amber-700">{error}</p>}
+  const btn="rounded-xl border border-slate-600 px-4 py-3 text-sm font-semibold disabled:opacity-40";
+  return <section className="mx-auto max-w-2xl rounded-2xl border border-slate-700 bg-slate-950 p-4 text-slate-100 shadow-xl">
+    <div className="flex items-center justify-between gap-2"><h2 className="text-xl font-bold">TimeSlice · Shared</h2><span className={"rounded-full px-3 py-1 text-xs font-semibold "+(connected?"bg-emerald-950 text-emerald-300":"bg-amber-950 text-amber-300")}>{connected?"Cloud online":"Offline estimate"}</span></div>
+    {error&&<p role="status" className="mt-2 text-sm text-amber-300">{error}</p>}
     {!key?<button className={btn+" mt-3"} onClick={connect} disabled={busy}>Connect existing watch</button>:null}
+    {!projected&&key&&linkedChecklistToken()&&sharedChecklistKey(linkedChecklistToken())!==key?<button className={btn+" mt-3"} disabled={busy} onClick={()=>{const k=sharedChecklistKey(linkedChecklistToken());if(k){localStorage.setItem("timeslice-checklist-watch-v1",JSON.stringify(k));current.current=null;setRemote(null);setConnected(false);setKey(k);}}}>Use linked Checklist connection</button>:null}
     {!projected?<div className="py-6 text-center">
-      <p className="mb-4 text-sm text-slate-600">Start the current plan in a shared session. Your phone may sleep or close, and the watch can continue controlling it.</p>
-      <button className={btn+" bg-slate-900 text-white"} disabled={buttonBusy||!remote||!key||!activities.length} onClick={()=>mutate("create")}>Start shared session</button>
+      <p className="mb-4 text-sm text-slate-300">Start the current plan in a shared session. Your phone may sleep or close, and the watch can continue controlling it.</p>
+      <button className={btn+" bg-cyan-300 text-slate-950"} disabled={buttonBusy||!remote||!key||!activities.length} onClick={()=>mutate("create")}>Start shared session</button>
       <button className={btn+" ml-2"} disabled={busy} onClick={onExit}>Back</button>
     </div>:<>
       <div className="mt-3 flex flex-wrap gap-2">
         {projected.status!=="finished"?<>
           <button className={btn} disabled={buttonBusy} onClick={()=>mutate(projected.status==="paused"?"resume":"pause")}>{projected.status==="paused"?"Resume":"Pause"}</button>
-          <button className={btn} disabled={buttonBusy||!active||active.isCompleted} onClick={()=>mutate("complete",active.id)}>Complete task</button>
+          <button className={btn+" bg-emerald-900 text-emerald-200"} disabled={buttonBusy||!active||active.isCompleted||projected.activities.some(a=>a.parentActivityId===active.id&&!a.isCompleted)} onClick={()=>mutate("complete",active.id)}>✓ Complete task</button>
+          <button className={btn} disabled={buttonBusy||!nextActivity} onClick={()=>mutate("select",nextActivity.id)}>Next slice ›</button>
           <button className={btn} disabled={buttonBusy} onClick={()=>{if(window.confirm("End the shared session and save its progress?"))mutate("end");}}>End session</button>
-        </>:<button className={btn+" bg-emerald-100"} disabled={buttonBusy} onClick={()=>mutate("archive")}>Save session & return</button>}
+        </>:<button className={btn+" bg-emerald-200 text-slate-950"} disabled={buttonBusy} onClick={()=>mutate("archive")}>Save session & return</button>}
       </div>
       <div style={{touchAction:settings.sessionDoubleTapCycle?"manipulation":"auto"}} onPointerUp={event=>{if(!settings.sessionDoubleTapCycle||projected.status==="finished"||event.target.closest?.("[data-segment-hit],button"))return;const t=Date.now();if(t-lastTap.current<350){lastTap.current=0;cycle();}else lastTap.current=t;}}>
         {renderRing(projected,engine.overall(projected),id=>mutate("select",id))}
         <div className="text-center py-2">
           <h3 className="font-bold text-xl">{projected.status==="finished"?"Session finished":active?.name}</h3>
           <div className="text-5xl font-mono font-bold my-2">{fmt(active?.timeRemaining)}</div>
-          <div className="text-sm text-slate-500">Time Vault</div><div className="font-semibold text-green-600">{fmt(projected.vault)}</div>
+          <div className="text-sm text-slate-300">{active?.countUp?"Elapsed":"Activity remaining"}{nextActivity?" · Next: "+nextActivity.name:""}</div>
+          <div className="mt-3 grid grid-cols-3 gap-2 text-sm"><div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{fmt(remaining)}</strong><span className="text-slate-400">Plan left</span></div><div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{fmt(planned)}</strong><span className="text-slate-400">Allocated</span></div><div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg text-emerald-300">{fmt(projected.vault)}</strong><span className="text-slate-400">Time Vault</span></div></div>
         </div>
       </div>
       <div className="mt-3 space-y-1">
-        {projected.activities.map(a=><button key={a.id} className={"w-full flex items-center justify-between rounded-md border p-2 text-sm "+(a.id===active?.id?"bg-blue-50 border-blue-200":"border-slate-200")} onClick={()=>mutate("select",a.id)} disabled={buttonBusy||a.isCompleted||a.ownTimerCompleted||projected.status==="finished"}><span className="flex items-center gap-2"><span className="w-3 h-3 rounded-full" style={{background:a.color}}/>{a.name}</span><span>{a.isCompleted?"✓":fmt(a.timeRemaining)}</span></button>)}
+        {projected.activities.map(a=><button key={a.id} className={"w-full flex items-center justify-between rounded-md border p-2 text-sm "+(a.id===active?.id?"bg-slate-800 border-cyan-400":"border-slate-800")} onClick={()=>mutate("select",a.id)} disabled={buttonBusy||a.isCompleted||a.ownTimerCompleted||projected.status==="finished"}><span className="flex items-center gap-2"><span className="w-3 h-3 rounded-full" style={{background:a.color}}/>{a.name}</span><span className="text-right tabular-nums"><span className="block">{a.isCompleted?"Slice ended":fmt(a.timeRemaining)}</span><small className="text-slate-400">{a.countUp?"Count up":fmt(a.plannedSeconds)+" planned"}</small></span></button>)}
       </div>
-      <p className="text-xs text-slate-500 mt-3">{connected?"Safe to lock your phone. The session runs from shared timestamps.":"Timer is estimated offline; controls reconnect before saving changes."}</p>
+      <p className="text-xs text-slate-300 mt-3" role="status">{linkedCount?(pendingCount?pendingCount+" Checklist completions pending":checkStatus||linkedCount+" Checklist tasks linked"):"Time allocations are independent of Checklist."}</p>
+      <p className="text-xs text-slate-400 mt-2">{connected?"Safe to lock your phone. The session runs from shared timestamps.":"Timer is estimated offline; controls reconnect before saving changes."}</p>
     </>}
   </section>;
 }
