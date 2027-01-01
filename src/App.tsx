@@ -20809,6 +20809,9 @@ export default function App() {
         aria-disabled={!controller.isController}
       >
         {currentMode==="session" && controller.isController && (
+          <a href="https://snetyn.github.io/flow-timer-watch/timeslice/capacity.html" target="_blank" rel="noopener noreferrer" className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-slate-800 dark:text-slate-100"><span><strong className="block text-sm">Day capacity</strong><small className="block text-xs opacity-70">Shared tasks · time estimates · free time</small></span><span className="font-semibold text-emerald-600 dark:text-emerald-300">Open ›</span></a>
+        )}
+        {currentMode==="session" && controller.isController && (
           <details className="ts-device-stack">
             <summary><span>Devices &amp; sync<small>Checklist link · watch connection · display</small></span><span aria-hidden="true">›</span></summary>
             <div className="ts-device-content">
@@ -20818,6 +20821,7 @@ export default function App() {
           activities={activities}
           setActivities={setActivities}
           totalMinutes={totalSessionMinutes}
+          setSessionDuration={(minutes:number)=>{setDurationType("duration");setTotalHours(Math.floor(minutes/60));setTotalMinutes(minutes%60);}}
           currentIndex={currentActivityIndex}
           active={isTimerActive}
           frozen={sessionPlanFrozen}
